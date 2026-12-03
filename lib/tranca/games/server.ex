@@ -85,8 +85,8 @@ defmodule Tranca.Games.Server do
     end
   end
 
-  def handle_call({:draw_from_discard, player_id}, _from, state) do
-    case Game.draw_from_discard(state.game, player_id) do
+  def handle_call({:take_discard_pile, player_id, use}, _from, state) do
+    case Game.take_discard_pile(state.game, player_id, use) do
       {:ok, game} -> broadcast_and_reply(state, game)
       error -> {:reply, error, state}
     end

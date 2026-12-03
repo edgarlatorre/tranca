@@ -177,8 +177,10 @@ defmodule TrancaWeb.GameComponents do
   down), the discard pile (top card face up), and the morto (face down
   until taken).
 
-  Clicking the deck or discard pile triggers the given draw events. The
-  discard pile looks disabled when `discard_disabled` is true.
+  Clicking the deck triggers the draw event; clicking the discard pile
+  triggers the take event (taking the whole pile by melding its top card
+  with the selected hand cards). The discard pile looks disabled when
+  `discard_disabled` is true.
   """
   attr :deck_count, :integer, required: true
   attr :discard_top, Card, default: nil
@@ -186,7 +188,7 @@ defmodule TrancaWeb.GameComponents do
   attr :morto_count, :integer, required: true
   attr :morto_taken_by, :atom, default: nil
   attr :on_draw_deck, :string, required: true
-  attr :on_draw_discard, :string, required: true
+  attr :on_take_discard, :string, required: true
   attr :discard_disabled, :boolean, default: false
 
   def game_table(assigns) do
@@ -212,11 +214,11 @@ defmodule TrancaWeb.GameComponents do
       </button>
 
       <button
-        id="draw-discard"
+        id="take-discard"
         type="button"
-        phx-click={@on_draw_discard}
+        phx-click={@on_take_discard}
         disabled={@discard_disabled}
-        aria-label="Draw from the discard pile"
+        aria-label={"Take the discard pile (#{@discard_count} cards)"}
         class={[
           "group flex flex-col items-center gap-1.5 focus:outline-hidden",
           @discard_disabled && "cursor-not-allowed"
@@ -301,9 +303,9 @@ defmodule TrancaWeb.GameComponents do
   Renders one team's melds on its side of the table, with each meld's
   cards fanned like real cards.
 
-  Action buttons (add a card, replace a joker) are only shown when the
-  corresponding event names are given, so pass them only for the player's
-  own team.
+  Action buttons (add a card, replace a joker, add the discard pile's top
+  card) are only shown when the corresponding event names are given, so
+  pass them only for the player's own team.
   """
   attr :id, :string, required: true
   attr :team_id, :atom, required: true
@@ -312,6 +314,7 @@ defmodule TrancaWeb.GameComponents do
   attr :on_add_to_meld, :string, default: nil
   attr :on_replace_joker, :string, default: nil
   attr :selected_card_id, :string, default: nil
+  attr :on_add_discard_top, :string, default: nil
 
   def game_melds(assigns) do
     ~H"""
@@ -374,6 +377,18 @@ defmodule TrancaWeb.GameComponents do
                   class={chip_button_class()}
                 >
                   Add selected card
+                </button>
+              <% end %>
+
+              <%= if @on_add_discard_top do %>
+                <button
+                  id={"#{@id}-add-discard-top-#{index}"}
+                  type="button"
+                  phx-click={@on_add_discard_top}
+                  phx-value-meld_index={index}
+                  class={chip_button_class()}
+                >
+                  Add discard top
                 </button>
               <% end %>
 

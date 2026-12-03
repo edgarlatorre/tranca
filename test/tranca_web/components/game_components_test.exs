@@ -13,7 +13,7 @@ defmodule TrancaWeb.GameComponentsTest do
     discard_count: 0,
     morto_count: 11,
     on_draw_deck: "draw_deck",
-    on_draw_discard: "draw_discard"
+    on_take_discard: "take_discard"
   }
 
   defp render_table(assigns) do
@@ -43,17 +43,17 @@ defmodule TrancaWeb.GameComponentsTest do
       doc =
         render_table(%{discard_top: Card.new("q", :queen, :hearts, 10), discard_count: 3})
 
-      assert count(doc, "#draw-discard[phx-click='draw_discard'] #discard-top") == 1
+      assert count(doc, "#take-discard[phx-click='take_discard'] #discard-top") == 1
       assert text(doc, "#discard-top") =~ "Q"
       assert text(doc, "#discard-top") =~ "♥"
-      assert count(doc, "#draw-discard[disabled]") == 0
+      assert count(doc, "#take-discard[disabled]") == 0
     end
 
     test "shows an empty slot when the discard pile is empty" do
       doc = render_table(%{})
 
       assert count(doc, "#discard-top") == 0
-      assert count(doc, "#draw-discard .border-dashed") == 1
+      assert count(doc, "#take-discard .border-dashed") == 1
     end
 
     test "disables a blocked discard pile" do
@@ -64,7 +64,7 @@ defmodule TrancaWeb.GameComponentsTest do
           discard_disabled: true
         })
 
-      assert count(doc, "#draw-discard[disabled]") == 1
+      assert count(doc, "#take-discard[disabled]") == 1
       assert count(doc, "#discard-top.opacity-50") == 1
     end
 
