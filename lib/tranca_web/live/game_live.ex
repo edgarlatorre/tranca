@@ -97,32 +97,13 @@ defmodule TrancaWeb.GameLive do
   end
 
   def handle_event("meld_selected", _params, socket) do
-    game_id = socket.assigns.game_id
-    player_id = player_id(socket)
-    card_ids = socket.assigns.selected_card_ids
-
-    case Games.meld(game_id, player_id, card_ids) do
-      {:ok, _game} ->
-        {:noreply, assign(socket, selected_card_ids: [], message: nil)}
-
-      {:error, reason} ->
-        {:noreply, assign(socket, message: format_error(reason))}
-    end
+    meld_cards(socket, socket.assigns.selected_card_ids)
   end
 
   def handle_event("place_red_three", _params, socket) do
     case socket.assigns.selected_card_ids do
-      [card_id] ->
-        case Games.place_red_three(socket.assigns.game_id, player_id(socket), card_id) do
-          {:ok, _game} ->
-            {:noreply, assign(socket, selected_card_ids: [], message: nil)}
-
-          {:error, reason} ->
-            {:noreply, assign(socket, message: format_error(reason))}
-        end
-
-      _ ->
-        {:noreply, assign(socket, message: "Select a single red 3 to place.")}
+      [card_id] -> place_red_three_card(socket, card_id)
+      _ -> {:noreply, assign(socket, message: "Select a single red 3 to place.")}
     end
   end
 
@@ -140,25 +121,14 @@ defmodule TrancaWeb.GameLive do
     end
   end
 
-  # Sent by the CardDrag hook when a hand card is dropped on a target. It
-  # does the same as the matching button. Drops are ignored when it isn't
-  # the player's turn.
-  def handle_event("drop_card", %{"card_id" => card_id} = params, socket)
-      when is_binary(card_id) do
-    if socket.assigns.my_turn do
-      case params do
-        %{"target" => "discard"} ->
-          discard_card(socket, card_id)
-
-        %{"target" => "meld", "meld_index" => index} ->
-          case parse_meld_index(index) do
-            {:ok, index} -> add_card_to_meld(socket, index, card_id)
-            :error -> {:noreply, socket}
-          end
-
-        _ ->
-          {:noreply, socket}
-      end
+  # Sent by the CardDrag hook when hand cards are dropped on a target. It
+  # does the same as the matching button: "new_meld" lays the cards down as
+  # a new meld (or places a single red 3 on its own), "meld" adds a single
+  # card to that meld, and "discard" discards a single card. Drops are ignored when it isn't the player's
+  # turn or the payload is malformed.
+  def handle_event("drop_card", %{"card_ids" => [_ | _] = card_ids} = params, socket) do
+    if socket.assigns.my_turn and Enum.all?(card_ids, &is_binary/1) do
+      drop_cards(socket, params["target"], card_ids, params)
     else
       {:noreply, socket}
     end
@@ -399,6 +369,67 @@ defmodule TrancaWeb.GameLive do
   defp can_take_discard?(socket) do
     !!can_draw?(socket) and socket.assigns.game.discard_pile != [] and
       not discard_blocked?(socket)
+  end
+
+  defp drop_cards(socket, "new_meld", [card_id] = card_ids, _params) do
+    if red_three_in_hand?(socket, card_id) do
+      place_red_three_card(socket, card_id)
+    else
+      meld_cards(socket, card_ids)
+    end
+  end
+
+  defp drop_cards(socket, "new_meld", card_ids, _params), do: meld_cards(socket, card_ids)
+
+  defp drop_cards(socket, "discard", [card_id], _params), do: discard_card(socket, card_id)
+
+  defp drop_cards(socket, "discard", _card_ids, _params),
+    do: {:noreply, assign(socket, message: "Select a single card to discard.")}
+
+  defp drop_cards(socket, "meld", card_ids, %{"meld_index" => index}) do
+    case {parse_meld_index(index), card_ids} do
+      {{:ok, index}, [card_id]} ->
+        add_card_to_meld(socket, index, card_id)
+
+      {{:ok, _index}, _card_ids} ->
+        {:noreply, assign(socket, message: "Select a single card to add to a meld.")}
+
+      {:error, _card_ids} ->
+        {:noreply, socket}
+    end
+  end
+
+  defp drop_cards(socket, _target, _card_ids, _params), do: {:noreply, socket}
+
+  defp red_three_in_hand?(socket, card_id) do
+    case socket.assigns.current_player do
+      %{hand: hand} -> Enum.any?(hand, &(&1.id == card_id and Card.red_three?(&1)))
+      _ -> false
+    end
+  end
+
+  defp place_red_three_card(socket, card_id) do
+    case Games.place_red_three(socket.assigns.game_id, player_id(socket), card_id) do
+      {:ok, _game} ->
+        {:noreply,
+         assign(socket,
+           selected_card_ids: List.delete(socket.assigns.selected_card_ids, card_id),
+           message: nil
+         )}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, message: format_error(reason))}
+    end
+  end
+
+  defp meld_cards(socket, card_ids) do
+    case Games.meld(socket.assigns.game_id, player_id(socket), card_ids) do
+      {:ok, _game} ->
+        {:noreply, assign(socket, selected_card_ids: [], message: nil)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, message: format_error(reason))}
+    end
   end
 
   defp discard_card(socket, card_id) do

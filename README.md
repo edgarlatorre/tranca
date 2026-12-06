@@ -36,6 +36,7 @@ This implementation follows **Tranca com morto**:
    - Draw from the **Deck**, or take the whole **Discard** pile (if not blocked by a black 3) by using its top card: select the hand cards to meld it with and click the pile, or click **Add discard top** on one of your team's melds.
    - Meld groups of 3+ cards, or add cards to existing melds.
    - Discard one card to end your turn.
+   - Instead of the buttons, you can drag cards: drop a card on one of your team's melds to add it, or on the discard pile to discard it. To lay down a new meld, select its cards, then drag one of them onto your team's meld area. Dragging a red 3 there places it on its own. Dragging works with a mouse or by touch.
 5. The first time a player on a team empties their hand while the team has a canastra, the team takes one of the two **morto** piles.
 6. Click **Score Round** when a hand ends to see the round breakdown, then **Continue** to play the next round.
 7. The first team to reach the target score wins the match.

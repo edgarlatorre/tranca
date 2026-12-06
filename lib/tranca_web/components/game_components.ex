@@ -9,6 +9,8 @@ defmodule TrancaWeb.GameComponents do
 
   use Phoenix.Component
 
+  import TrancaWeb.CoreComponents, only: [icon: 1]
+
   alias Tranca.Game.Card
 
   @card_sizes [:xs, :sm, :md, :lg]
@@ -151,10 +153,13 @@ defmodule TrancaWeb.GameComponents do
 
   When `draggable` is true, cards can also be dragged (with a mouse or by
   touch) onto any element marked with `data-drop`: the discard pile
-  (`data-drop="discard"`) or one of the team's melds (`data-drop="meld"`
-  plus `data-meld-index`). A drop pushes a `drop_card` event with the
-  card id and the target. A tap or click without moving still selects the
-  card.
+  (`data-drop="discard"`), one of the team's melds (`data-drop="meld"`
+  plus `data-meld-index`), or the team's meld area (`data-drop="new_meld"`)
+  to lay down a new meld, or to place a red 3 on its own when a single
+  red 3 is dropped there. Dragging a selected card carries every selected
+  card along; dragging an unselected card carries just that card. A drop
+  pushes a `drop_card` event with the `card_ids` and the target. A tap or
+  click without moving still selects the card.
   """
   attr :cards, :list, required: true
   attr :selected_ids, :list, default: []
@@ -178,6 +183,8 @@ defmodule TrancaWeb.GameComponents do
           phx-click={@on_select}
           phx-value-card_id={card.id}
           data-card-id={card.id}
+          data-selected={card.id in @selected_ids}
+          data-red-three={Card.red_three?(card)}
           disabled={@disabled}
           class={[
             "-ml-4 sm:-ml-5 motion-safe:animate-card-in",
@@ -192,6 +199,8 @@ defmodule TrancaWeb.GameComponents do
       // the pointer moves a few pixels; otherwise it stays a normal click
       // that selects the card.
       const DRAG_THRESHOLD = 8
+      // How much of each card shows when several are dragged as a stack.
+      const STACK_STEP = 0.4
 
       export default {
         mounted() {
@@ -231,7 +240,6 @@ defmodule TrancaWeb.GameComponents do
 
           this.press = {
             card,
-            cardId: card.dataset.cardId,
             pointerId: e.pointerId,
             startX: e.clientX,
             startY: e.clientY,
@@ -278,7 +286,10 @@ defmodule TrancaWeb.GameComponents do
           const target = this.dropTargetAt(e.clientX, e.clientY)
 
           if (target) {
-            const payload = {card_id: press.cardId, target: target.dataset.drop}
+            const payload = {
+              card_ids: press.cards.map(c => c.dataset.cardId),
+              target: target.dataset.drop,
+            }
             if (target.dataset.meldIndex !== undefined) {
               payload.meld_index = target.dataset.meldIndex
             }
@@ -300,26 +311,59 @@ defmodule TrancaWeb.GameComponents do
           }
         },
 
+        // Dragging a selected card carries the whole selection (to lay down
+        // a new meld); dragging any other card carries just that card.
+        draggedCards(card) {
+          if (card.dataset.selected === undefined) return [card]
+          return Array.from(this.el.querySelectorAll("[data-card-id][data-selected]"))
+        },
+
         startDrag() {
           const press = this.press
           const rect = press.card.getBoundingClientRect()
+          const cards = this.draggedCards(press.card)
+          const step = rect.width * STACK_STEP
 
-          const ghost = press.card.cloneNode(true)
-          ghost.removeAttribute("id")
-          ghost.removeAttribute("phx-click")
+          // A fanned stack of copies of the dragged cards that follows the
+          // pointer.
+          const ghost = document.createElement("div")
+          ghost.className = "drag-ghost"
           ghost.setAttribute("aria-hidden", "true")
-          ghost.classList.add("drag-ghost")
-          ghost.style.width = `${rect.width}px`
-          ghost.style.height = `${rect.height}px`
+
+          cards.forEach((card, index) => {
+            const copy = card.cloneNode(true)
+            copy.removeAttribute("id")
+            copy.removeAttribute("phx-click")
+            copy.classList.add("drag-ghost-card")
+            copy.style.width = `${rect.width}px`
+            copy.style.height = `${rect.height}px`
+            if (index > 0) copy.style.marginLeft = `${step - rect.width}px`
+            ghost.appendChild(copy)
+          })
+
+          if (cards.length > 1) {
+            const badge = document.createElement("span")
+            badge.className = "drag-ghost-count"
+            badge.textContent = cards.length
+            ghost.appendChild(badge)
+          }
+
           document.body.appendChild(ghost)
 
-          press.ghost = ghost
-          press.offsetX = press.startX - rect.left
+          // Keep the grabbed card under the pointer where it was picked up.
+          press.stackOffset = cards.indexOf(press.card) * step
+          press.offsetX = press.startX - rect.left + press.stackOffset
           press.offsetY = press.startY - rect.top
+          press.cards = cards
+          press.ghost = ghost
           press.dragging = true
 
-          press.card.classList.add("drag-source")
+          cards.forEach(card => card.classList.add("drag-source"))
           document.documentElement.classList.add("dragging-card")
+          // A lone red 3 is placed on its own rather than melded; the meld
+          // area's slot says so.
+          const loneRedThree = cards.length === 1 && cards[0].dataset.redThree !== undefined
+          document.documentElement.classList.toggle("dragging-red-three", loneRedThree)
         },
 
         moveGhost(x, y) {
@@ -349,12 +393,12 @@ defmodule TrancaWeb.GameComponents do
           this.press = null
 
           if (press.target) press.target.removeAttribute("data-drop-hover")
-          document.documentElement.classList.remove("dragging-card")
+          document.documentElement.classList.remove("dragging-card", "dragging-red-three")
 
-          const {ghost, card} = press
+          const {ghost, card, cards, stackOffset} = press
           const restore = () => {
             ghost.remove()
-            card.classList.remove("drag-source")
+            cards.forEach(c => c.classList.remove("drag-source"))
           }
 
           const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -363,10 +407,10 @@ defmodule TrancaWeb.GameComponents do
             return
           }
 
-          // Fly the card back to its place in the hand.
+          // Fly the cards back towards their place in the hand.
           const rect = card.getBoundingClientRect()
           ghost.classList.add("drag-ghost-return")
-          ghost.style.left = `${rect.left}px`
+          ghost.style.left = `${rect.left - stackOffset}px`
           ghost.style.top = `${rect.top}px`
           ghost.addEventListener("transitionend", restore, {once: true})
           setTimeout(restore, 300)
@@ -543,7 +587,9 @@ defmodule TrancaWeb.GameComponents do
   Action buttons (add a card, add the discard pile's top card) are only
   shown when the corresponding event names are given, so pass them only
   for the player's own team. Likewise, set `droppable` only for the
-  player's own team: it makes each meld a target for dragged hand cards.
+  player's own team: it makes each meld a target for a dragged hand card,
+  and the whole area a target for laying down a new meld (a "New meld"
+  slot appears there while a card is being dragged).
   """
   attr :id, :string, required: true
   attr :team_id, :atom, required: true
@@ -556,7 +602,7 @@ defmodule TrancaWeb.GameComponents do
 
   def game_melds(assigns) do
     ~H"""
-    <div id={@id} class="space-y-2">
+    <div id={@id} data-drop={@droppable && "new_meld"} class="space-y-2 rounded-2xl p-1">
       <h3 class="text-center text-[0.7rem] sm:text-xs font-semibold uppercase tracking-[0.14em] text-white/60">
         {@label} · Team {String.upcase(to_string(@team_id))}
       </h3>
@@ -581,7 +627,7 @@ defmodule TrancaWeb.GameComponents do
         <% end %>
 
         <%= if @team.melds == [] and @team.red_threes == [] do %>
-          <p class="self-center text-xs italic text-white/40">No melds yet</p>
+          <p class="no-melds-hint self-center text-xs italic text-white/40">No melds yet</p>
         <% end %>
 
         <%= for {meld, index} <- Enum.with_index(@team.melds) do %>
@@ -636,6 +682,17 @@ defmodule TrancaWeb.GameComponents do
                 </button>
               <% end %>
             </div>
+          </div>
+        <% end %>
+        <%!-- Shown only while a card is being dragged (see .new-meld-slot in app.css) --%>
+        <%= if @droppable do %>
+          <div
+            id={"#{@id}-new-meld-slot"}
+            class="new-meld-slot hidden h-12 sm:h-16 items-center justify-center rounded-lg border-2 border-dashed border-amber-200/70 px-3 text-xs font-semibold text-amber-100"
+          >
+            <.icon name="hero-plus" class="mr-1 size-4" />
+            <span class="new-meld-label">New meld</span>
+            <span class="red-three-label hidden">Place red 3</span>
           </div>
         <% end %>
       </div>

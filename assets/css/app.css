@@ -226,22 +226,45 @@
 
 /* ---- Drag and drop (CardDrag hook) ---------------------------------- */
 
-/* The copy of the card that follows the pointer while dragging. */
+/* The copies of the dragged cards that follow the pointer. */
 .drag-ghost {
   position: fixed;
   z-index: 60;
-  margin: 0;
-  translate: none;
+  display: flex;
   pointer-events: none;
   transform: rotate(-4deg) scale(1.08);
-  box-shadow: 0 18px 32px oklch(0% 0 0 / 0.45), 0 0 0 2px oklch(87% 0.17 90 / 0.9);
+  transform-origin: top left;
   transition: transform 120ms ease-out;
+}
+
+.drag-ghost-card {
+  flex-shrink: 0;
+  margin: 0;
+  translate: none;
+  box-shadow: 0 18px 32px oklch(0% 0 0 / 0.45), 0 0 0 2px oklch(87% 0.17 90 / 0.9);
+}
+
+/* How many cards are in the dragged stack. */
+.drag-ghost-count {
+  position: absolute;
+  top: -0.6rem;
+  right: -0.6rem;
+  display: grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.35rem;
+  border-radius: 9999px;
+  background: oklch(87% 0.17 90);
+  color: oklch(28% 0.07 70);
+  font-size: 0.75rem;
+  font-weight: 700;
+  box-shadow: 0 2px 6px oklch(0% 0 0 / 0.35);
 }
 
 /* Flies back to the hand when dropped where it can't go. */
 .drag-ghost-return {
   transform: none;
-  box-shadow: 0 4px 8px oklch(0% 0 0 / 0.3);
   transition:
     left 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
     top 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
@@ -275,11 +298,47 @@
   border-radius: 0.75rem;
 }
 
+/* The team's meld area is a target too (for a new meld), with a quieter
+   outline than the piles and melds inside it. */
+.dragging-card [data-drop="new_meld"] {
+  outline-color: oklch(87% 0.15 90 / 0.35);
+  outline-offset: 2px;
+}
+
+/* While dragging, the meld area shows a "New meld" slot instead of the
+   empty-area hint. */
+.dragging-card .new-meld-slot {
+  display: flex;
+}
+
+.dragging-card .no-melds-hint {
+  display: none;
+}
+
+.dragging-red-three .new-meld-slot .new-meld-label {
+  display: none;
+}
+
+.dragging-red-three .new-meld-slot .red-three-label {
+  display: inline;
+}
+
+.dragging-card [data-drop="new_meld"][data-drop-hover] .new-meld-slot {
+  border-style: solid;
+  background-color: oklch(87% 0.17 90 / 0.15);
+}
+
 .dragging-card [data-drop][data-drop-hover] {
   outline-style: solid;
   outline-color: oklch(87% 0.17 90);
   background-color: oklch(100% 0 0 / 0.1);
   scale: 1.05;
+}
+
+/* The meld area is too big to grow; its "New meld" slot lights up instead. */
+.dragging-card [data-drop="new_meld"][data-drop-hover] {
+  background-color: oklch(100% 0 0 / 0.05);
+  scale: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
