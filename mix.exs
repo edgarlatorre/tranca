@@ -103,6 +103,7 @@ defmodule Tranca.MixProject do
         "deps.unlock --unused",
         "format",
         "credo --strict",
+        "assets.build",
         "test"
       ]
     ]
