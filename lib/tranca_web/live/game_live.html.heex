@@ -156,8 +156,8 @@
                   deck_count={length(@game.deck)}
                   discard_top={List.first(@game.discard_pile)}
                   discard_count={length(@game.discard_pile)}
-                  morto_count={length(@game.morto)}
-                  morto_taken_by={@game.morto_taken_by}
+                  morto_counts={Enum.map(@game.mortos, &length/1)}
+                  mortos_taken_by={@game.mortos_taken_by}
                   on_draw_deck="draw_deck"
                   on_take_discard="take_discard"
                   discard_disabled={not @can_take_discard}

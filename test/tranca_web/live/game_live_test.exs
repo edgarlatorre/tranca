@@ -105,7 +105,7 @@ defmodule TrancaWeb.GameLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/games/pubsub-game")
 
-      assert has_element?(view, "#draw-deck", "74")
+      assert has_element?(view, "#draw-deck", "63")
 
       {:ok, game} = Games.get_game("pubsub-game")
 
@@ -441,7 +441,8 @@ defmodule TrancaWeb.GameLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/games/morto-available-game")
 
-      assert has_element?(view, "#morto-indicator", "11")
+      assert has_element?(view, "#morto-pile-0")
+      assert has_element?(view, "#morto-pile-1")
       refute has_element?(view, "#morto-indicator", "Taken")
     end
 
@@ -492,28 +493,30 @@ defmodule TrancaWeb.GameLiveTest do
       |> element("#discard-selected")
       |> render_click()
 
-      assert has_element?(view, "#morto-indicator", "Taken")
-      assert has_element?(view, "#morto-indicator", "Team A")
+      assert has_element?(view, "#morto-taken-a", "Team A")
+      assert has_element?(view, "#morto-pile-0")
+      refute has_element?(view, "#morto-pile-1")
 
       assert {:ok, game} = Games.get_game("morto-pickup-game")
-      assert game.morto == []
-      assert game.morto_taken_by == :a
+      assert length(game.mortos) == 1
+      assert game.mortos_taken_by == [:a]
     end
 
-    test "shows morto indicator with team when taken", %{conn: conn} do
+    test "shows an empty morto spot and both teams when both are taken", %{conn: conn} do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("morto-taken-game", 2, ["player-1", "player-2"])
 
       {:ok, pid} = Tranca.Games.Supervisor.lookup("morto-taken-game")
 
       :sys.replace_state(pid, fn state ->
-        %{state | game: %{state.game | morto: [], morto_taken_by: :a}}
+        %{state | game: %{state.game | mortos: [], mortos_taken_by: [:a, :b]}}
       end)
 
       {:ok, view, _html} = live(conn, ~p"/games/morto-taken-game")
 
-      assert has_element?(view, "#morto-indicator", "Taken")
-      assert has_element?(view, "#morto-indicator", "Team A")
+      refute has_element?(view, "#morto-indicator .card-back")
+      assert has_element?(view, "#morto-taken-a", "Team A")
+      assert has_element?(view, "#morto-taken-b", "Team B")
     end
 
     test "offers no way to take a joker back out of a meld", %{conn: conn} do
