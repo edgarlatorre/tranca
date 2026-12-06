@@ -303,8 +303,7 @@ defmodule TrancaWeb.GameComponents do
   Renders one team's melds on its side of the table, with each meld's
   cards fanned like real cards.
 
-  Action buttons (add a card, replace a joker, add the discard pile's top
-  card) are only shown when the corresponding event names are given, so
+  Action buttons (add a card, add the discard pile's top card) are only shown when the corresponding event names are given, so
   pass them only for the player's own team.
   """
   attr :id, :string, required: true
@@ -312,7 +311,6 @@ defmodule TrancaWeb.GameComponents do
   attr :team, :map, required: true
   attr :label, :string, required: true
   attr :on_add_to_meld, :string, default: nil
-  attr :on_replace_joker, :string, default: nil
   attr :selected_card_id, :string, default: nil
   attr :on_add_discard_top, :string, default: nil
 
@@ -371,6 +369,7 @@ defmodule TrancaWeb.GameComponents do
 
               <%= if @on_add_to_meld && @selected_card_id do %>
                 <button
+                  id={"#{@id}-add-to-meld-#{index}"}
                   type="button"
                   phx-click={@on_add_to_meld}
                   phx-value-meld_index={index}
@@ -389,17 +388,6 @@ defmodule TrancaWeb.GameComponents do
                   class={chip_button_class()}
                 >
                   Add discard top
-                </button>
-              <% end %>
-
-              <%= if @on_replace_joker && @selected_card_id && joker_in_meld?(meld) do %>
-                <button
-                  type="button"
-                  phx-click={@on_replace_joker}
-                  phx-value-meld_index={index}
-                  class={chip_button_class()}
-                >
-                  Replace joker
                 </button>
               <% end %>
             </div>
@@ -554,8 +542,4 @@ defmodule TrancaWeb.GameComponents do
   defp format_suit(:spades), do: "♠"
   defp format_suit(:clubs), do: "♣"
   defp format_suit(nil), do: ""
-
-  defp joker_in_meld?(meld) do
-    Enum.any?(meld.cards, &Card.wildcard?/1)
-  end
 end

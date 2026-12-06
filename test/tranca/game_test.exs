@@ -1030,6 +1030,64 @@ defmodule Tranca.GameTest do
   end
 
   describe "add_to_meld/4" do
+    test "adds a natural card to a set that holds a joker, and the joker stays" do
+      game = started_game()
+      current_player = Enum.at(game.players, game.turn)
+
+      meld =
+        Meld.new([
+          Card.new("four-1", :four, :diamonds, 5),
+          Card.new("four-2", :four, :spades, 5),
+          Card.new("joker", :joker, nil, 50)
+        ])
+
+      natural = Card.new("natural", :four, :hearts, 5)
+
+      game =
+        game
+        |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
+        |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
+        |> update_player_hand_cards(current_player.id, [natural | current_player.hand])
+
+      {:ok, game} = Game.draw_from_deck(game, current_player.id)
+
+      assert {:ok, game} = Game.add_to_meld(game, current_player.id, 0, natural.id)
+      assert [%Meld{cards: cards}] = game.teams.a.melds
+      assert Enum.sort(Enum.map(cards, & &1.id)) == ["four-1", "four-2", "joker", "natural"]
+
+      current_player = Enum.find(game.players, &(&1.id == current_player.id))
+      refute Enum.any?(current_player.hand, &(&1.id == "joker"))
+    end
+
+    test "adds the missing card to a sequence whose gap a 2 fills, and the 2 stays" do
+      game = started_game()
+      current_player = Enum.at(game.players, game.turn)
+
+      meld =
+        Meld.new([
+          Card.new("seq-4", :four, :hearts, 5),
+          Card.new("seq-6", :six, :hearts, 5),
+          Card.new("seq-2", :two, :clubs, 20)
+        ])
+
+      natural = Card.new("seq-5", :five, :hearts, 5)
+
+      game =
+        game
+        |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
+        |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
+        |> update_player_hand_cards(current_player.id, [natural | current_player.hand])
+
+      {:ok, game} = Game.draw_from_deck(game, current_player.id)
+
+      assert {:ok, game} = Game.add_to_meld(game, current_player.id, 0, natural.id)
+      assert [%Meld{cards: cards}] = game.teams.a.melds
+      assert Enum.sort(Enum.map(cards, & &1.id)) == ["seq-2", "seq-4", "seq-5", "seq-6"]
+
+      current_player = Enum.find(game.players, &(&1.id == current_player.id))
+      refute Enum.any?(current_player.hand, &(&1.id == "seq-2"))
+    end
+
     test "adds a card to the end of a sequence" do
       game = started_game()
       current_player = Enum.at(game.players, game.turn)
@@ -1196,145 +1254,6 @@ defmodule Tranca.GameTest do
 
       assert {:error, :game_not_playing} =
                Game.rejoin_player(game, "user-2", 1, :b)
-    end
-  end
-
-  describe "replace_joker/4" do
-    test "replaces a joker with a matching natural card" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-
-      joker = Card.new("joker", :joker, nil, 50)
-      natural = Card.new("natural", :four, :hearts, 5)
-
-      meld =
-        Meld.new([
-          Card.new("four-1", :four, :diamonds, 5),
-          Card.new("four-2", :four, :spades, 5),
-          joker
-        ])
-
-      game = put_in(game.teams.a.melds, [meld])
-      game = update_player_hand_cards(game, current_player.id, [natural | current_player.hand])
-      {:ok, game} = Game.draw_from_deck(game, current_player.id)
-
-      assert {:ok, game} = Game.replace_joker(game, current_player.id, 0, natural.id)
-
-      [updated_meld] = game.teams.a.melds
-      refute Enum.any?(updated_meld.cards, &(&1.id == "joker"))
-      assert Enum.any?(updated_meld.cards, &(&1.id == natural.id))
-
-      current_player = Enum.find(game.players, &(&1.id == current_player.id))
-      assert Enum.any?(current_player.hand, &(&1.id == "joker"))
-    end
-
-    test "replaces a 2 filling a gap in a sequence with the missing card" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-
-      wildcard = Card.new("seq-2", :two, :clubs, 20)
-      natural = Card.new("seq-5", :five, :hearts, 5)
-
-      meld =
-        Meld.new([
-          Card.new("seq-4", :four, :hearts, 5),
-          Card.new("seq-6", :six, :hearts, 5),
-          wildcard
-        ])
-
-      game = put_in(game.teams.a.melds, [meld])
-      game = update_player_hand_cards(game, current_player.id, [natural | current_player.hand])
-      {:ok, game} = Game.draw_from_deck(game, current_player.id)
-
-      assert {:ok, game} = Game.replace_joker(game, current_player.id, 0, natural.id)
-      assert [%Meld{cards: cards}] = game.teams.a.melds
-      assert Enum.map(cards, & &1.id) == ["seq-4", "seq-5", "seq-6"]
-
-      current_player = Enum.find(game.players, &(&1.id == current_player.id))
-      assert Enum.any?(current_player.hand, &(&1.id == wildcard.id))
-    end
-
-    test "rejects replacing when the meld has no joker" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-
-      natural = Card.new("natural", :four, :hearts, 5)
-
-      meld =
-        Meld.new([
-          Card.new("four-1", :four, :diamonds, 5),
-          Card.new("four-2", :four, :spades, 5),
-          Card.new("four-3", :four, :clubs, 5)
-        ])
-
-      game = put_in(game.teams.a.melds, [meld])
-      game = update_player_hand_cards(game, current_player.id, [natural | current_player.hand])
-      {:ok, game} = Game.draw_from_deck(game, current_player.id)
-
-      assert {:error, :no_joker_in_meld} =
-               Game.replace_joker(game, current_player.id, 0, natural.id)
-    end
-
-    test "rejects replacing with a card of a different rank" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-
-      joker = Card.new("joker", :joker, nil, 50)
-      wrong_card = Card.new("wrong", :eight, :hearts, 5)
-
-      meld =
-        Meld.new([
-          Card.new("four-1", :four, :diamonds, 5),
-          Card.new("four-2", :four, :spades, 5),
-          joker
-        ])
-
-      game = put_in(game.teams.a.melds, [meld])
-      game = update_player_hand_cards(game, current_player.id, [wrong_card | current_player.hand])
-      {:ok, game} = Game.draw_from_deck(game, current_player.id)
-
-      assert {:error, :invalid_replacement_card} =
-               Game.replace_joker(game, current_player.id, 0, wrong_card.id)
-    end
-
-    test "rejects replacing with an invalid meld index" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-      natural = Card.new("natural", :four, :hearts, 5)
-
-      game = update_player_hand_cards(game, current_player.id, [natural | current_player.hand])
-      {:ok, game} = Game.draw_from_deck(game, current_player.id)
-
-      assert {:error, :invalid_meld_index} =
-               Game.replace_joker(game, current_player.id, 99, natural.id)
-    end
-
-    test "rejects replacing when the game is not playing" do
-      game = Game.new("game-1", 2)
-
-      assert {:error, :game_not_playing} =
-               Game.replace_joker(game, "player-0", 0, "x")
-    end
-
-    test "rejects replacement that leaves an invalid meld" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-
-      joker = Card.new("joker", :joker, nil, 50)
-      natural = Card.new("natural", :four, :hearts, 5)
-
-      meld =
-        Meld.new([
-          Card.new("four-1", :four, :diamonds, 5),
-          joker
-        ])
-
-      game = put_in(game.teams.a.melds, [meld])
-      game = update_player_hand_cards(game, current_player.id, [natural | current_player.hand])
-      {:ok, game} = Game.draw_from_deck(game, current_player.id)
-
-      assert {:error, :invalid_meld} =
-               Game.replace_joker(game, current_player.id, 0, natural.id)
     end
   end
 

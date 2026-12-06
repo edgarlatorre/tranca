@@ -3,7 +3,6 @@ defmodule Tranca.GamesTest do
   use ExUnit.Case, async: true
 
   alias Tranca.Game.Card
-  alias Tranca.Game.Meld
   alias Tranca.Games
 
   describe "new_game/2" do
@@ -71,12 +70,6 @@ defmodule Tranca.GamesTest do
 
       assert {:error, :invalid_meld} =
                Games.meld(game_id, current_player.id, [c1.id, c2.id, c3.id])
-    end
-
-    test "rejects replacing a joker out of turn", %{game_id: game_id} do
-      game = start_game_with_players(game_id)
-      other_player = Enum.at(game.players, 1)
-      assert {:error, :not_your_turn} = Games.replace_joker(game_id, other_player.id, 0, "x")
     end
 
     test "rejects discarding before drawing", %{game_id: game_id} do
@@ -171,7 +164,6 @@ defmodule Tranca.GamesTest do
 
       assert {:error, :game_not_found} = Games.discard("missing-game", "x", "y")
       assert {:error, :game_not_found} = Games.meld("missing-game", "x", ["y"])
-      assert {:error, :game_not_found} = Games.replace_joker("missing-game", "x", 0, "y")
       assert {:error, :game_not_found} = Games.rejoin_player("missing-game", "x", 0, :a)
       assert {:error, :game_not_found} = Games.score_round("missing-game")
     end
@@ -188,37 +180,6 @@ defmodule Tranca.GamesTest do
       assert {:ok, game} = Games.discard(game_id, current_player.id, card_to_discard.id)
 
       assert game.turn == 1
-    end
-
-    test "replaces a joker and scores a round", %{game_id: game_id} do
-      {:ok, _game} = Games.add_player(game_id, "user-1", 0, :a)
-      {:ok, _game} = Games.add_player(game_id, "user-2", 1, :b)
-      {:ok, game} = Games.start(game_id, 42)
-
-      current_player = Enum.at(game.players, game.turn)
-      natural = Card.new("natural", :four, :hearts, 5)
-      joker = Card.new("joker", :joker, nil, 50)
-
-      meld =
-        Meld.new([
-          Card.new("four-1", :four, :diamonds, 5),
-          Card.new("four-2", :four, :spades, 5),
-          joker
-        ])
-
-      prepared_game =
-        game
-        |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
-        |> update_player_hand(current_player.id, [natural])
-        |> Map.put(:drawn_this_turn, true)
-
-      {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
-      :sys.replace_state(pid, fn state -> %{state | game: prepared_game} end)
-
-      assert {:ok, game} = Games.replace_joker(game_id, current_player.id, 0, natural.id)
-      refute Enum.any?(hd(game.teams.a.melds).cards, &(&1.rank == :joker))
-
-      assert {:ok, _game} = Games.score_round(game_id)
     end
 
     test "broadcasts game updates on successful moves", %{game_id: game_id} do
