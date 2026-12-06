@@ -219,9 +219,6 @@
                   on_add_to_meld={
                     if(length(@selected_card_ids) == 1 && @can_act, do: "add_to_meld")
                   }
-                  on_replace_joker={
-                    if(length(@selected_card_ids) == 1 && @can_act, do: "replace_joker")
-                  }
                   selected_card_id={List.first(@selected_card_ids)}
                   on_add_discard_top={if(@can_take_discard, do: "take_discard_to_meld")}
                 />

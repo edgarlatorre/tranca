@@ -516,9 +516,9 @@ defmodule TrancaWeb.GameLiveTest do
       assert has_element?(view, "#morto-indicator", "Team A")
     end
 
-    test "replaces a joker in a meld with a selected card", %{conn: conn} do
+    test "offers no way to take a joker back out of a meld", %{conn: conn} do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
-      setup_playing_game("replace-joker-game", 2, ["player-1", "player-2"])
+      setup_playing_game("joker-stays-game", 2, ["player-1", "player-2"])
 
       joker = Card.new("joker", :joker, nil, 50)
       natural = Card.new("natural", :four, :hearts, 5)
@@ -530,33 +530,34 @@ defmodule TrancaWeb.GameLiveTest do
           joker
         ])
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("replace-joker-game")
+      {:ok, pid} = Tranca.Games.Supervisor.lookup("joker-stays-game")
 
       :sys.replace_state(pid, fn state ->
-        game = state.game
-
         game =
-          game
+          state.game
           |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
+          |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
           |> update_player_hand("player-0", [natural])
           |> Map.put(:drawn_this_turn, true)
 
         %{state | game: game}
       end)
 
-      {:ok, view, _html} = live(conn, ~p"/games/replace-joker-game")
+      {:ok, view, _html} = live(conn, ~p"/games/joker-stays-game")
 
       view
       |> element("button[phx-value-card_id='#{natural.id}']")
       |> render_click()
 
+      refute has_element?(view, "#own-melds button", "Replace joker")
+
       view
-      |> element("button", "Replace joker")
+      |> element("#own-melds-add-to-meld-0")
       |> render_click()
 
-      assert {:ok, game} = Games.get_game("replace-joker-game")
+      assert {:ok, game} = Games.get_game("joker-stays-game")
       [updated_meld] = game.teams.a.melds
-      refute Enum.any?(updated_meld.cards, &(&1.rank == :joker))
+      assert Enum.any?(updated_meld.cards, &(&1.id == joker.id))
       assert Enum.any?(updated_meld.cards, &(&1.id == natural.id))
     end
 
