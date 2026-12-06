@@ -19,7 +19,7 @@ This implementation follows **Tranca com morto**:
 - **Deck:** 2 standard 52-card decks + 2 jokers = 108 cards
 - **Players:** 2 individual or 4 in partnerships
 - **Deal:** 11 cards per player
-- **Morto:** Extra 11-card pile taken by the first team to go out
+- **Morto:** Two extra 11-card piles, laid crossed on the table. Each team can take one: the first time a player empties their hand while their team has a canastra, the team takes a morto and the other stays for the other team
 - **Melds:** 3+ cards, either a same-suit sequence (4♥ 5♥ 6♥; the ace can be low or high) or a set of the same rank. Sets are only allowed for aces and 4s (A A A, 4 4 4)
 - **Wildcards:** Jokers and 2s stand in for any card in a meld, but may not outnumber the natural cards. Once a wildcard is in a meld it stays there; it can't be swapped back out for a natural card
 - **Discard pile:** You can only take it if you use its top card straight away, in a new meld with cards from your hand or added to one of your team's melds. You then take the whole pile: the top card goes into the meld and the rest into your hand
@@ -36,7 +36,7 @@ This implementation follows **Tranca com morto**:
    - Draw from the **Deck**, or take the whole **Discard** pile (if not blocked by a black 3) by using its top card: select the hand cards to meld it with and click the pile, or click **Add discard top** on one of your team's melds.
    - Meld groups of 3+ cards, or add cards to existing melds.
    - Discard one card to end your turn.
-5. The first team to empty a hand while their team has a canastra takes the **morto**.
+5. The first time a player on a team empties their hand while the team has a canastra, the team takes one of the two **morto** piles.
 6. Click **Score Round** when a hand ends to see the round breakdown, then **Continue** to play the next round.
 7. The first team to reach the target score wins the match.
 

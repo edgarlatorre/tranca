@@ -174,8 +174,11 @@ defmodule TrancaWeb.GameComponents do
 
   @doc """
   Renders the centre of the table as three card piles: the deck (face
-  down), the discard pile (top card face up), and the morto (face down
-  until taken).
+  down), the discard pile (top card face up), and the two morto piles
+  (face down and crossed, one lying across the other, until taken).
+
+  `morto_counts` holds the card count of each morto pile still on the
+  table, and `mortos_taken_by` the teams that took one.
 
   Clicking the deck triggers the draw event; clicking the discard pile
   triggers the take event (taking the whole pile by melding its top card
@@ -185,8 +188,8 @@ defmodule TrancaWeb.GameComponents do
   attr :deck_count, :integer, required: true
   attr :discard_top, Card, default: nil
   attr :discard_count, :integer, default: 0
-  attr :morto_count, :integer, required: true
-  attr :morto_taken_by, :atom, default: nil
+  attr :morto_counts, :list, required: true
+  attr :mortos_taken_by, :list, default: []
   attr :on_draw_deck, :string, required: true
   attr :on_take_discard, :string, required: true
   attr :discard_disabled, :boolean, default: false
@@ -245,23 +248,42 @@ defmodule TrancaWeb.GameComponents do
         <.pile_label label="Discard" count={@discard_count} />
       </button>
 
-      <div id="morto-indicator" class="flex flex-col items-center gap-1.5">
-        <%= if @morto_taken_by do %>
+      <%!-- Side padding leaves room for the crossed pile, which is wider than a card --%>
+      <div id="morto-indicator" class="flex flex-col items-center gap-1.5 px-3 sm:px-4">
+        <%= if @morto_counts == [] do %>
           <.empty_slot>
             <span class="text-xs font-semibold">Taken</span>
           </.empty_slot>
-          <span class="flex flex-col items-center gap-0.5 leading-tight">
-            <span class="text-[0.7rem] sm:text-xs font-medium uppercase tracking-wider text-white/70">
-              Morto
-            </span>
-            <span class="rounded-full bg-sky-400/90 px-2 py-0.5 text-[0.7rem] font-semibold text-sky-950">
-              Team {String.upcase(to_string(@morto_taken_by))}
-            </span>
-          </span>
         <% else %>
-          <.card_back class={["rotate-6", pile_depth_class(@morto_count)]} />
-          <.pile_label label="Morto" count={@morto_count} />
+          <div class={["relative", card_size_classes(:lg)]}>
+            <%= for {count, index} <- Enum.with_index(@morto_counts) do %>
+              <.card_back
+                id={"morto-pile-#{index}"}
+                class={[
+                  "absolute inset-0 transition-transform duration-300",
+                  index == 1 && "rotate-90",
+                  pile_depth_class(count)
+                ]}
+              />
+            <% end %>
+          </div>
         <% end %>
+        <span class="flex flex-col items-center gap-1 leading-tight">
+          <span class="text-[0.7rem] sm:text-xs font-medium uppercase tracking-wider text-white/70">
+            Morto
+          </span>
+          <span class="text-sm sm:text-base font-bold tabular-nums text-white">
+            {morto_piles_label(length(@morto_counts))}
+          </span>
+          <%= for team <- @mortos_taken_by do %>
+            <span
+              id={"morto-taken-#{team}"}
+              class="rounded-full bg-sky-400/90 px-2 py-0.5 text-[0.7rem] font-semibold text-sky-950"
+            >
+              Taken · Team {String.upcase(to_string(team))}
+            </span>
+          <% end %>
+        </span>
       </div>
     </div>
     """
@@ -293,6 +315,9 @@ defmodule TrancaWeb.GameComponents do
     </div>
     """
   end
+
+  defp morto_piles_label(1), do: "1 pile"
+  defp morto_piles_label(count), do: "#{count} piles"
 
   # Stacked-card shadow that hints at how many cards are in a pile.
   defp pile_depth_class(count) when count > 10, do: "pile-deep"

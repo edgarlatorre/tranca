@@ -11,7 +11,7 @@ defmodule TrancaWeb.GameComponentsTest do
     deck_count: 74,
     discard_top: nil,
     discard_count: 0,
-    morto_count: 11,
+    morto_counts: [11, 11],
     on_draw_deck: "draw_deck",
     on_take_discard: "take_discard"
   }
@@ -68,19 +68,31 @@ defmodule TrancaWeb.GameComponentsTest do
       assert count(doc, "#discard-top.opacity-50") == 1
     end
 
-    test "shows the morto face down with its count until taken" do
-      doc = render_table(%{morto_count: 11})
+    test "shows the two morto piles face down and crossed" do
+      doc = render_table(%{morto_counts: [11, 11]})
 
-      assert count(doc, "#morto-indicator .card-back") == 1
-      assert text(doc, "#morto-indicator") =~ "11"
+      assert count(doc, "#morto-indicator .card-back") == 2
+      assert count(doc, "#morto-pile-0.rotate-90") == 0
+      assert count(doc, "#morto-pile-1.rotate-90") == 1
+      assert text(doc, "#morto-indicator") =~ "2 piles"
+      assert count(doc, "#morto-indicator [id^='morto-taken-']") == 0
     end
 
-    test "shows which team took the morto" do
-      doc = render_table(%{morto_count: 0, morto_taken_by: :b})
+    test "shows the remaining morto and which team took the other" do
+      doc = render_table(%{morto_counts: [11], mortos_taken_by: [:b]})
+
+      assert count(doc, "#morto-indicator .card-back") == 1
+      assert count(doc, "#morto-pile-0") == 1
+      assert text(doc, "#morto-indicator") =~ "1 pile"
+      assert text(doc, "#morto-taken-b") =~ "Taken · Team B"
+    end
+
+    test "shows an empty spot when both mortos are taken" do
+      doc = render_table(%{morto_counts: [], mortos_taken_by: [:a, :b]})
 
       assert count(doc, "#morto-indicator .card-back") == 0
-      assert text(doc, "#morto-indicator") =~ "Taken"
-      assert text(doc, "#morto-indicator") =~ "Team B"
+      assert text(doc, "#morto-taken-a") =~ "Team A"
+      assert text(doc, "#morto-taken-b") =~ "Team B"
     end
   end
 end

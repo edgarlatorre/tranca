@@ -17,7 +17,8 @@ defmodule Tranca.GameTest do
       assert game.players == []
       assert game.teams == %{a: Team.new(:a), b: Team.new(:b)}
       assert game.deck == []
-      assert game.morto == []
+      assert game.mortos == []
+      assert game.mortos_taken_by == []
       assert game.discard_pile == []
       assert game.turn == 0
       refute game.drawn_this_turn
@@ -85,13 +86,38 @@ defmodule Tranca.GameTest do
       end
     end
 
-    test "creates an 11-card morto" do
+    test "deals two 11-card morto piles" do
       game =
         Game.new("game-1", 2)
         |> add_players([{"user-1", 0, :a}, {"user-2", 1, :b}])
 
       assert {:ok, game} = Game.start(game, 42)
-      assert length(game.morto) == 11
+      assert [morto_1, morto_2] = game.mortos
+      assert length(morto_1) == 11
+      assert length(morto_2) == 11
+      assert game.mortos_taken_by == []
+    end
+
+    test "uses all 108 cards exactly once in a 4-player game" do
+      game =
+        Game.new("game-1", 4)
+        |> add_players([
+          {"user-1", 0, :a},
+          {"user-2", 1, :b},
+          {"user-3", 2, :a},
+          {"user-4", 3, :b}
+        ])
+
+      assert {:ok, game} = Game.start(game, 42)
+
+      cards =
+        Enum.flat_map(game.players, & &1.hand) ++
+          List.flatten(game.mortos) ++ game.discard_pile ++ game.deck
+
+      assert length(cards) == 108
+      assert cards |> Enum.map(& &1.id) |> Enum.uniq() |> length() == 108
+      # 108 cards - 44 dealt - 22 morto - 1 discard = 41
+      assert length(game.deck) == 41
     end
 
     test "starts the discard pile with one card" do
@@ -109,8 +135,8 @@ defmodule Tranca.GameTest do
         |> add_players([{"user-1", 0, :a}, {"user-2", 1, :b}])
 
       assert {:ok, game} = Game.start(game, 42)
-      # 108 cards - 22 dealt - 11 morto - 1 discard = 74
-      assert length(game.deck) == 74
+      # 108 cards - 22 dealt - 22 morto - 1 discard = 63
+      assert length(game.deck) == 63
     end
 
     test "deals different hands to each player" do
@@ -150,7 +176,7 @@ defmodule Tranca.GameTest do
 
       current_player = Enum.at(game.players, game.turn)
       assert deck_top in current_player.hand
-      assert length(game.deck) == 73
+      assert length(game.deck) == 62
       assert game.drawn_this_turn
     end
 
@@ -407,8 +433,9 @@ defmodule Tranca.GameTest do
       {:ok, game} = Game.discard(game, current_player.id, last_card.id)
 
       current_player = Enum.find(game.players, &(&1.id == current_player.id))
-      assert game.morto == []
-      assert game.morto_taken_by == :a
+      assert [other_morto] = game.mortos
+      assert length(other_morto) == 11
+      assert game.mortos_taken_by == [:a]
       assert length(current_player.hand) == 11
     end
 
@@ -421,8 +448,8 @@ defmodule Tranca.GameTest do
       game = %{game | drawn_this_turn: true}
       {:ok, game} = Game.discard(game, current_player.id, last_card.id)
 
-      assert length(game.morto) == 11
-      assert game.morto_taken_by == nil
+      assert length(game.mortos) == 2
+      assert game.mortos_taken_by == []
       current_player = Enum.find(game.players, &(&1.id == current_player.id))
       assert current_player.hand == []
     end
@@ -472,8 +499,8 @@ defmodule Tranca.GameTest do
       {:ok, game} = Game.discard(game, current_player.id, last_card.id)
 
       teammate = Enum.find(game.players, &(&1.id == teammate.id))
-      assert game.morto == []
-      assert game.morto_taken_by == :a
+      assert [_other_morto] = game.mortos
+      assert game.mortos_taken_by == [:a]
       assert length(teammate.hand) == 22
     end
   end
@@ -1258,11 +1285,39 @@ defmodule Tranca.GameTest do
   end
 
   describe "pickup_morto/2" do
-    test "returns an error when the morto is empty" do
+    test "returns an error when no morto is left" do
       game = started_game()
-      game = %{game | morto: []}
+      game = %{game | mortos: []}
 
       assert {:error, :empty_morto} = Game.pickup_morto(game, "player-0")
+    end
+
+    test "gives each team one morto, leaving the other for the other team" do
+      game = started_game()
+      [morto_1, morto_2] = game.mortos
+
+      assert {:ok, game} = Game.pickup_morto(game, "player-0")
+      assert game.mortos == [morto_2]
+      assert game.mortos_taken_by == [:a]
+      assert Enum.all?(morto_1, &(&1 in Enum.at(game.players, 0).hand))
+
+      assert {:ok, game} = Game.pickup_morto(game, "player-1")
+      assert game.mortos == []
+      assert game.mortos_taken_by == [:a, :b]
+      assert Enum.all?(morto_2, &(&1 in Enum.at(game.players, 1).hand))
+    end
+
+    test "refuses a second morto for the same team" do
+      game = started_game()
+
+      assert {:ok, game} = Game.pickup_morto(game, "player-0")
+
+      assert {:error, :morto_already_taken} = Game.pickup_morto(game, "player-0")
+      assert length(game.mortos) == 1
+    end
+
+    test "returns an error for an unknown player" do
+      assert {:error, :player_not_found} = Game.pickup_morto(started_game(), "nobody")
     end
 
     test "continues discard normally when morto pickup fails" do
@@ -1271,7 +1326,7 @@ defmodule Tranca.GameTest do
       [last_card] = [Card.new("last", :ace, :hearts, 20)]
 
       game = update_player_hand_cards(game, current_player.id, [last_card])
-      game = %{game | drawn_this_turn: true, morto: []}
+      game = %{game | drawn_this_turn: true, mortos: []}
 
       canastra =
         Meld.new(

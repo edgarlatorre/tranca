@@ -22,8 +22,8 @@ defmodule Tranca.Game do
           players: [Player.t()],
           teams: %{a: Team.t(), b: Team.t()},
           deck: [Card.t()],
-          morto: [Card.t()],
-          morto_taken_by: Team.id() | nil,
+          mortos: [[Card.t()]],
+          mortos_taken_by: [Team.id()],
           discard_pile: [Card.t()],
           turn: integer(),
           drawn_this_turn: boolean(),
@@ -39,8 +39,8 @@ defmodule Tranca.Game do
     :players,
     :teams,
     :deck,
-    :morto,
-    :morto_taken_by,
+    :mortos,
+    :mortos_taken_by,
     :discard_pile,
     :turn,
     :drawn_this_turn,
@@ -64,8 +64,8 @@ defmodule Tranca.Game do
       players: [],
       teams: %{a: Team.new(:a), b: Team.new(:b)},
       deck: [],
-      morto: [],
-      morto_taken_by: nil,
+      mortos: [],
+      mortos_taken_by: [],
       discard_pile: [],
       turn: 0,
       drawn_this_turn: false,
@@ -107,7 +107,8 @@ defmodule Tranca.Game do
     do: {:error, :game_already_started}
 
   @doc """
-  Starts the game, dealing cards and creating the morto and discard pile.
+  Starts the game, dealing cards and creating the two morto piles and the
+  discard pile.
 
   Requires the correct number of players and a seed for deterministic
   shuffling. Returns an error if the game is not in the `:waiting` state
@@ -119,14 +120,16 @@ defmodule Tranca.Game do
     shuffled = Card.deck() |> Card.shuffle(seed)
 
     {players, remaining} = deal_players(shuffled, game.players, [])
-    {morto, [discard_top | deck]} = Enum.split(remaining, 11)
+    {morto_1, remaining} = Enum.split(remaining, 11)
+    {morto_2, [discard_top | deck]} = Enum.split(remaining, 11)
 
     {:ok,
      %{
        game
        | status: :playing,
          players: players,
-         morto: morto,
+         mortos: [morto_1, morto_2],
+         mortos_taken_by: [],
          deck: deck,
          discard_pile: [discard_top],
          turn: 0,
@@ -260,29 +263,43 @@ defmodule Tranca.Game do
   end
 
   @doc """
-  Gives the morto cards to the appropriate player on the going-out player's team.
+  Gives one of the remaining morto piles to the going-out player's team.
 
-  In a 2-player game the morto goes to the same player. In a 4-player game it
-  goes to the teammate (partner). Returns an error if the morto is empty.
+  There are two morto piles and each team can take only one, so the other
+  pile stays on the table for the other team. In a 2-player game the morto
+  goes to the same player. In a 4-player game it goes to the teammate
+  (partner).
+
+  Returns `{:error, :morto_already_taken}` if the team already took a morto,
+  or `{:error, :empty_morto}` if no morto is left.
   """
   @spec pickup_morto(t(), String.t()) :: {:ok, t()} | {:error, atom()}
-  def pickup_morto(%__MODULE__{morto: []}, _player_id), do: {:error, :empty_morto}
-
   def pickup_morto(%__MODULE__{} = game, player_id) do
     current_player = Enum.find(game.players, &(&1.id == player_id))
 
-    if current_player do
-      target_id = morto_target_id(game, current_player)
+    cond do
+      is_nil(current_player) ->
+        {:error, :player_not_found}
 
-      game =
-        game
-        |> give_cards_to_player(target_id, game.morto)
-        |> Map.put(:morto, [])
-        |> Map.put(:morto_taken_by, current_player.team)
+      current_player.team in game.mortos_taken_by ->
+        {:error, :morto_already_taken}
 
-      {:ok, game}
-    else
-      {:error, :player_not_found}
+      game.mortos == [] ->
+        {:error, :empty_morto}
+
+      true ->
+        [morto | mortos] = game.mortos
+        target_id = morto_target_id(game, current_player)
+
+        game =
+          game
+          |> give_cards_to_player(target_id, morto)
+          |> Map.merge(%{
+            mortos: mortos,
+            mortos_taken_by: game.mortos_taken_by ++ [current_player.team]
+          })
+
+        {:ok, game}
     end
   end
 
