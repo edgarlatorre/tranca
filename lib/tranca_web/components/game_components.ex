@@ -148,15 +148,28 @@ defmodule TrancaWeb.GameComponents do
   Renders a player's hand as an overlapping row of selectable cards.
 
   Cards wrap onto more rows on narrow screens instead of scrolling.
+
+  When `draggable` is true, cards can also be dragged (with a mouse or by
+  touch) onto any element marked with `data-drop`: the discard pile
+  (`data-drop="discard"`) or one of the team's melds (`data-drop="meld"`
+  plus `data-meld-index`). A drop pushes a `drop_card` event with the
+  card id and the target. A tap or click without moving still selects the
+  card.
   """
   attr :cards, :list, required: true
   attr :selected_ids, :list, default: []
   attr :on_select, :string, required: true
   attr :disabled, :boolean, default: false
+  attr :draggable, :boolean, default: false
 
   def game_hand(assigns) do
     ~H"""
-    <div id="player-hand" class="flex flex-wrap justify-center gap-y-3 pl-4 sm:pl-5 pt-3">
+    <div
+      id="player-hand"
+      phx-hook=".CardDrag"
+      data-drag={to_string(@draggable and not @disabled)}
+      class="flex flex-wrap justify-center gap-y-3 pl-4 sm:pl-5 pt-3"
+    >
       <%= for card <- @cards do %>
         <.game_card
           id={"hand-card-#{card.id}"}
@@ -164,11 +177,209 @@ defmodule TrancaWeb.GameComponents do
           selected={card.id in @selected_ids}
           phx-click={@on_select}
           phx-value-card_id={card.id}
+          data-card-id={card.id}
           disabled={@disabled}
-          class="-ml-4 sm:-ml-5 motion-safe:animate-card-in"
+          class={[
+            "-ml-4 sm:-ml-5 motion-safe:animate-card-in",
+            @draggable && "touch-none cursor-grab"
+          ]}
         />
       <% end %>
     </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".CardDrag">
+      // Drag hand cards onto drop targets with pointer events, so it works
+      // with a mouse and with touch. A press only turns into a drag after
+      // the pointer moves a few pixels; otherwise it stays a normal click
+      // that selects the card.
+      const DRAG_THRESHOLD = 8
+
+      export default {
+        mounted() {
+          this.press = null
+          this.suppressClickUntil = 0
+
+          this.onPointerDown = e => this.pointerDown(e)
+          this.onPointerMove = e => this.pointerMove(e)
+          this.onPointerUp = e => this.pointerUp(e)
+          this.onPointerCancel = () => this.cancel()
+          this.onKeyDown = e => { if (e.key === "Escape") this.cancel() }
+          // Runs before LiveView's click handling, so a drag doesn't also
+          // select the card.
+          this.onClickCapture = e => {
+            if (Date.now() < this.suppressClickUntil) {
+              e.preventDefault()
+              e.stopPropagation()
+            }
+          }
+
+          this.el.addEventListener("pointerdown", this.onPointerDown)
+          this.el.addEventListener("click", this.onClickCapture, true)
+        },
+
+        destroyed() {
+          this.cancel()
+          this.el.removeEventListener("pointerdown", this.onPointerDown)
+          this.el.removeEventListener("click", this.onClickCapture, true)
+        },
+
+        pointerDown(e) {
+          if (this.el.dataset.drag !== "true") return
+          if (e.pointerType === "mouse" && e.button !== 0) return
+
+          const card = e.target.closest("[data-card-id]")
+          if (!card || card.disabled || !this.el.contains(card)) return
+
+          this.press = {
+            card,
+            cardId: card.dataset.cardId,
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            dragging: false,
+            ghost: null,
+            target: null,
+          }
+
+          window.addEventListener("pointermove", this.onPointerMove, {passive: false})
+          window.addEventListener("pointerup", this.onPointerUp)
+          window.addEventListener("pointercancel", this.onPointerCancel)
+          window.addEventListener("keydown", this.onKeyDown)
+        },
+
+        pointerMove(e) {
+          const press = this.press
+          if (!press || e.pointerId !== press.pointerId) return
+
+          if (!press.dragging) {
+            const dx = e.clientX - press.startX
+            const dy = e.clientY - press.startY
+            if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+            this.startDrag()
+          }
+
+          e.preventDefault()
+          this.moveGhost(e.clientX, e.clientY)
+          this.setTarget(this.dropTargetAt(e.clientX, e.clientY))
+        },
+
+        pointerUp(e) {
+          const press = this.press
+          if (!press || e.pointerId !== press.pointerId) return
+
+          if (!press.dragging) {
+            this.stopListening()
+            this.press = null
+            return
+          }
+
+          // The browser fires a click after pointerup; don't let it select.
+          this.suppressClickUntil = Date.now() + 400
+
+          const target = this.dropTargetAt(e.clientX, e.clientY)
+
+          if (target) {
+            const payload = {card_id: press.cardId, target: target.dataset.drop}
+            if (target.dataset.meldIndex !== undefined) {
+              payload.meld_index = target.dataset.meldIndex
+            }
+            this.finish({returnToHand: false})
+            this.pushEvent("drop_card", payload)
+          } else {
+            this.finish({returnToHand: true})
+          }
+        },
+
+        cancel() {
+          if (!this.press) return
+          if (this.press.dragging) {
+            this.suppressClickUntil = Date.now() + 400
+            this.finish({returnToHand: true})
+          } else {
+            this.stopListening()
+            this.press = null
+          }
+        },
+
+        startDrag() {
+          const press = this.press
+          const rect = press.card.getBoundingClientRect()
+
+          const ghost = press.card.cloneNode(true)
+          ghost.removeAttribute("id")
+          ghost.removeAttribute("phx-click")
+          ghost.setAttribute("aria-hidden", "true")
+          ghost.classList.add("drag-ghost")
+          ghost.style.width = `${rect.width}px`
+          ghost.style.height = `${rect.height}px`
+          document.body.appendChild(ghost)
+
+          press.ghost = ghost
+          press.offsetX = press.startX - rect.left
+          press.offsetY = press.startY - rect.top
+          press.dragging = true
+
+          press.card.classList.add("drag-source")
+          document.documentElement.classList.add("dragging-card")
+        },
+
+        moveGhost(x, y) {
+          const {ghost, offsetX, offsetY} = this.press
+          ghost.style.left = `${x - offsetX}px`
+          ghost.style.top = `${y - offsetY}px`
+        },
+
+        // The ghost ignores pointer events (see .drag-ghost), so this finds
+        // whatever is under the pointer.
+        dropTargetAt(x, y) {
+          const el = document.elementFromPoint(x, y)
+          return el ? el.closest("[data-drop]") : null
+        },
+
+        setTarget(target) {
+          const press = this.press
+          if (press.target === target) return
+          if (press.target) press.target.removeAttribute("data-drop-hover")
+          if (target) target.setAttribute("data-drop-hover", "")
+          press.target = target
+        },
+
+        finish({returnToHand}) {
+          const press = this.press
+          this.stopListening()
+          this.press = null
+
+          if (press.target) press.target.removeAttribute("data-drop-hover")
+          document.documentElement.classList.remove("dragging-card")
+
+          const {ghost, card} = press
+          const restore = () => {
+            ghost.remove()
+            card.classList.remove("drag-source")
+          }
+
+          const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          if (!returnToHand || reduceMotion || !card.isConnected) {
+            restore()
+            return
+          }
+
+          // Fly the card back to its place in the hand.
+          const rect = card.getBoundingClientRect()
+          ghost.classList.add("drag-ghost-return")
+          ghost.style.left = `${rect.left}px`
+          ghost.style.top = `${rect.top}px`
+          ghost.addEventListener("transitionend", restore, {once: true})
+          setTimeout(restore, 300)
+        },
+
+        stopListening() {
+          window.removeEventListener("pointermove", this.onPointerMove)
+          window.removeEventListener("pointerup", this.onPointerUp)
+          window.removeEventListener("pointercancel", this.onPointerCancel)
+          window.removeEventListener("keydown", this.onKeyDown)
+        },
+      }
+    </script>
     """
   end
 
@@ -219,6 +430,7 @@ defmodule TrancaWeb.GameComponents do
       <button
         id="take-discard"
         type="button"
+        data-drop="discard"
         phx-click={@on_take_discard}
         disabled={@discard_disabled}
         aria-label={"Take the discard pile (#{@discard_count} cards)"}
@@ -328,8 +540,10 @@ defmodule TrancaWeb.GameComponents do
   Renders one team's melds on its side of the table, with each meld's
   cards fanned like real cards.
 
-  Action buttons (add a card, add the discard pile's top card) are only shown when the corresponding event names are given, so
-  pass them only for the player's own team.
+  Action buttons (add a card, add the discard pile's top card) are only
+  shown when the corresponding event names are given, so pass them only
+  for the player's own team. Likewise, set `droppable` only for the
+  player's own team: it makes each meld a target for dragged hand cards.
   """
   attr :id, :string, required: true
   attr :team_id, :atom, required: true
@@ -338,6 +552,7 @@ defmodule TrancaWeb.GameComponents do
   attr :on_add_to_meld, :string, default: nil
   attr :selected_card_id, :string, default: nil
   attr :on_add_discard_top, :string, default: nil
+  attr :droppable, :boolean, default: false
 
   def game_melds(assigns) do
     ~H"""
@@ -370,7 +585,12 @@ defmodule TrancaWeb.GameComponents do
         <% end %>
 
         <%= for {meld, index} <- Enum.with_index(@team.melds) do %>
-          <div id={"#{@id}-meld-#{index}"} class="flex flex-col items-center gap-1">
+          <div
+            id={"#{@id}-meld-#{index}"}
+            data-drop={@droppable && "meld"}
+            data-meld-index={@droppable && index}
+            class="flex flex-col items-center gap-1 rounded-xl"
+          >
             <div class={[
               "flex pl-5 sm:pl-6 rounded-lg",
               meld.type in [:limpa, :suja] && "canastra-glow"

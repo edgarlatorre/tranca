@@ -794,6 +794,149 @@ defmodule TrancaWeb.GameLiveTest do
     end
   end
 
+  describe "drag and drop" do
+    test "marks the hand as draggable and the drop targets on the player's turn", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      setup_playing_game("drag-markup-game", 2, ["player-1", "player-2"])
+      put_team_melds("drag-markup-game", :a, [four_meld()])
+      put_team_melds("drag-markup-game", :b, [four_meld("b")])
+
+      {:ok, view, _html} = live(conn, ~p"/games/drag-markup-game")
+
+      assert has_element?(view, "#player-hand[phx-hook][data-drag='true']")
+      assert has_element?(view, "#player-hand [data-card-id]")
+      assert has_element?(view, "#take-discard[data-drop='discard']")
+      assert has_element?(view, "#own-melds-meld-0[data-drop='meld'][data-meld-index='0']")
+      refute has_element?(view, "#opponent-melds [data-drop]")
+    end
+
+    test "turns dragging off when it isn't the player's turn", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-2"})
+      setup_playing_game("drag-off-turn-game", 2, ["player-1", "player-2"])
+
+      {:ok, view, _html} = live(conn, ~p"/games/drag-off-turn-game")
+
+      assert has_element?(view, "#player-hand[data-drag='false']")
+    end
+
+    test "dropping a card on the discard pile discards it", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      setup_playing_game("drop-discard-game", 2, ["player-1", "player-2"])
+      {:ok, game} = Games.draw_from_deck("drop-discard-game", "player-0")
+      card = hd(Enum.at(game.players, 0).hand)
+
+      {:ok, view, _html} = live(conn, ~p"/games/drop-discard-game")
+
+      view
+      |> element("#player-hand")
+      |> render_hook("drop_card", %{"card_id" => card.id, "target" => "discard"})
+
+      assert {:ok, game} = Games.get_game("drop-discard-game")
+      assert game.turn == 1
+      assert hd(game.discard_pile).id == card.id
+    end
+
+    test "dropping a card on a team meld adds it to that meld", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      setup_playing_game("drop-meld-game", 2, ["player-1", "player-2"])
+      extra = Card.new("four-4", :four, :clubs, 5)
+      put_team_melds("drop-meld-game", :a, [four_meld()])
+      prepare_player_hand("drop-meld-game", "player-0", [extra, Card.new("k", :king, :clubs, 10)])
+      {:ok, _game} = Games.draw_from_deck("drop-meld-game", "player-0")
+
+      {:ok, view, _html} = live(conn, ~p"/games/drop-meld-game")
+
+      view
+      |> element("#player-hand")
+      |> render_hook("drop_card", %{
+        "card_id" => extra.id,
+        "target" => "meld",
+        "meld_index" => "0"
+      })
+
+      assert {:ok, game} = Games.get_game("drop-meld-game")
+      assert Enum.any?(hd(game.teams.a.melds).cards, &(&1.id == extra.id))
+      refute Enum.any?(Enum.at(game.players, 0).hand, &(&1.id == extra.id))
+      assert has_element?(view, "#table-card-#{extra.id}")
+    end
+
+    test "dropping a card that doesn't fit the meld shows the button-flow error", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      setup_playing_game("drop-bad-meld-game", 2, ["player-1", "player-2"])
+      wrong = Card.new("nine", :nine, :hearts, 10)
+      put_team_melds("drop-bad-meld-game", :a, [four_meld()])
+      prepare_player_hand("drop-bad-meld-game", "player-0", [wrong])
+      {:ok, _game} = Games.draw_from_deck("drop-bad-meld-game", "player-0")
+
+      {:ok, view, _html} = live(conn, ~p"/games/drop-bad-meld-game")
+
+      view
+      |> element("#player-hand")
+      |> render_hook("drop_card", %{
+        "card_id" => wrong.id,
+        "target" => "meld",
+        "meld_index" => "0"
+      })
+
+      assert has_element?(view, "#hand-card-#{wrong.id}")
+      assert has_element?(view, "#table-message", "Invalid meld.")
+      assert {:ok, game} = Games.get_game("drop-bad-meld-game")
+      assert length(hd(game.teams.a.melds).cards) == 3
+    end
+
+    test "dropping a card before drawing asks the player to draw first", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      {:ok, game} = setup_playing_game("drop-no-draw-game", 2, ["player-1", "player-2"])
+      card = hd(Enum.at(game.players, 0).hand)
+
+      {:ok, view, _html} = live(conn, ~p"/games/drop-no-draw-game")
+
+      view
+      |> element("#player-hand")
+      |> render_hook("drop_card", %{"card_id" => card.id, "target" => "discard"})
+
+      assert has_element?(view, "#table-message", "Draw a card first.")
+      assert {:ok, %{turn: 0}} = Games.get_game("drop-no-draw-game")
+    end
+
+    test "ignores drops when it isn't the player's turn", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-2"})
+      {:ok, game} = setup_playing_game("drop-off-turn-game", 2, ["player-1", "player-2"])
+      card = hd(Enum.at(game.players, 1).hand)
+
+      {:ok, view, _html} = live(conn, ~p"/games/drop-off-turn-game")
+
+      view
+      |> element("#player-hand")
+      |> render_hook("drop_card", %{"card_id" => card.id, "target" => "discard"})
+
+      refute has_element?(view, "#table-message")
+      assert {:ok, ^game} = Games.get_game("drop-off-turn-game")
+    end
+
+    test "ignores drops on unknown targets or meld indexes", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      setup_playing_game("drop-junk-game", 2, ["player-1", "player-2"])
+      {:ok, game} = Games.draw_from_deck("drop-junk-game", "player-0")
+      card = hd(Enum.at(game.players, 0).hand)
+
+      {:ok, view, _html} = live(conn, ~p"/games/drop-junk-game")
+      hand = element(view, "#player-hand")
+
+      render_hook(hand, "drop_card", %{"card_id" => card.id, "target" => "deck"})
+
+      render_hook(hand, "drop_card", %{
+        "card_id" => card.id,
+        "target" => "meld",
+        "meld_index" => "x"
+      })
+
+      render_hook(hand, "drop_card", %{"target" => "discard"})
+
+      assert {:ok, ^game} = Games.get_game("drop-junk-game")
+    end
+  end
+
   defp setup_waiting_game(game_id, player_count, user_ids) do
     {:ok, _record} = Games.create_game_record(game_id, player_count)
     {:ok, _pid} = Games.new_game(game_id, player_count)
@@ -816,6 +959,25 @@ defmodule TrancaWeb.GameLiveTest do
     :sys.replace_state(pid, fn state ->
       %{state | game: %{state.game | discard_pile: pile}}
     end)
+  end
+
+  defp put_team_melds(game_id, team, melds) do
+    {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
+
+    :sys.replace_state(pid, fn state ->
+      teams =
+        Map.update!(state.game.teams, team, &%{&1 | melds: melds, first_meld_done: true})
+
+      %{state | game: %{state.game | teams: teams}}
+    end)
+  end
+
+  defp four_meld(prefix \\ "a") do
+    Meld.new([
+      Card.new("#{prefix}-four-1", :four, :hearts, 5),
+      Card.new("#{prefix}-four-2", :four, :diamonds, 5),
+      Card.new("#{prefix}-four-3", :four, :spades, 5)
+    ])
   end
 
   defp prepare_player_hand(game_id, player_id, hand) do

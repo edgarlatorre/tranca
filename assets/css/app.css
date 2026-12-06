@@ -223,3 +223,72 @@
   scrollbar-width: thin;
   scrollbar-color: oklch(100% 0 0 / 0.25) transparent;
 }
+
+/* ---- Drag and drop (CardDrag hook) ---------------------------------- */
+
+/* The copy of the card that follows the pointer while dragging. */
+.drag-ghost {
+  position: fixed;
+  z-index: 60;
+  margin: 0;
+  translate: none;
+  pointer-events: none;
+  transform: rotate(-4deg) scale(1.08);
+  box-shadow: 0 18px 32px oklch(0% 0 0 / 0.45), 0 0 0 2px oklch(87% 0.17 90 / 0.9);
+  transition: transform 120ms ease-out;
+}
+
+/* Flies back to the hand when dropped where it can't go. */
+.drag-ghost-return {
+  transform: none;
+  box-shadow: 0 4px 8px oklch(0% 0 0 / 0.3);
+  transition:
+    left 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 220ms ease-out,
+    box-shadow 220ms ease-out;
+}
+
+/* The card's own spot in the hand while it is being dragged. */
+.drag-source {
+  opacity: 0.35;
+}
+
+/* While dragging, keep the page from selecting text and show the targets. */
+.dragging-card,
+.dragging-card * {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grabbing;
+}
+
+[data-drop] {
+  transition:
+    outline-color 150ms ease-out,
+    background-color 150ms ease-out,
+    scale 150ms ease-out;
+}
+
+.dragging-card [data-drop] {
+  outline: 2px dashed oklch(87% 0.15 90 / 0.7);
+  outline-offset: 6px;
+  border-radius: 0.75rem;
+}
+
+.dragging-card [data-drop][data-drop-hover] {
+  outline-style: solid;
+  outline-color: oklch(87% 0.17 90);
+  background-color: oklch(100% 0 0 / 0.1);
+  scale: 1.05;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drag-ghost,
+  [data-drop] {
+    transition: none;
+  }
+
+  .dragging-card [data-drop][data-drop-hover] {
+    scale: none;
+  }
+}

@@ -127,42 +127,44 @@ defmodule TrancaWeb.GameLive do
   end
 
   def handle_event("discard_selected", _params, socket) do
-    game_id = socket.assigns.game_id
-    player_id = player_id(socket)
-
     case socket.assigns.selected_card_ids do
-      [card_id] ->
-        case Games.discard(game_id, player_id, card_id) do
-          {:ok, _game} ->
-            {:noreply, assign(socket, selected_card_ids: [], message: nil)}
-
-          {:error, reason} ->
-            {:noreply, assign(socket, message: format_error(reason))}
-        end
-
-      _ ->
-        {:noreply, assign(socket, message: "Select a single card to discard.")}
+      [card_id] -> discard_card(socket, card_id)
+      _ -> {:noreply, assign(socket, message: "Select a single card to discard.")}
     end
   end
 
   def handle_event("add_to_meld", %{"meld_index" => index}, socket) do
-    game_id = socket.assigns.game_id
-    player_id = player_id(socket)
-
     case socket.assigns.selected_card_ids do
-      [card_id] ->
-        case Games.add_to_meld(game_id, player_id, String.to_integer(index), card_id) do
-          {:ok, _game} ->
-            {:noreply, assign(socket, selected_card_ids: [], message: nil)}
-
-          {:error, reason} ->
-            {:noreply, assign(socket, message: format_error(reason))}
-        end
-
-      _ ->
-        {:noreply, assign(socket, message: "Select a single card to add to a meld.")}
+      [card_id] -> add_card_to_meld(socket, String.to_integer(index), card_id)
+      _ -> {:noreply, assign(socket, message: "Select a single card to add to a meld.")}
     end
   end
+
+  # Sent by the CardDrag hook when a hand card is dropped on a target. It
+  # does the same as the matching button. Drops are ignored when it isn't
+  # the player's turn.
+  def handle_event("drop_card", %{"card_id" => card_id} = params, socket)
+      when is_binary(card_id) do
+    if socket.assigns.my_turn do
+      case params do
+        %{"target" => "discard"} ->
+          discard_card(socket, card_id)
+
+        %{"target" => "meld", "meld_index" => index} ->
+          case parse_meld_index(index) do
+            {:ok, index} -> add_card_to_meld(socket, index, card_id)
+            :error -> {:noreply, socket}
+          end
+
+        _ ->
+          {:noreply, socket}
+      end
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("drop_card", _params, socket), do: {:noreply, socket}
 
   def handle_event("score_round", _params, socket) do
     case Games.score_round(socket.assigns.game_id) do
@@ -398,6 +400,41 @@ defmodule TrancaWeb.GameLive do
     !!can_draw?(socket) and socket.assigns.game.discard_pile != [] and
       not discard_blocked?(socket)
   end
+
+  defp discard_card(socket, card_id) do
+    case Games.discard(socket.assigns.game_id, player_id(socket), card_id) do
+      {:ok, _game} ->
+        {:noreply, assign(socket, selected_card_ids: [], message: nil)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, message: format_error(reason))}
+    end
+  end
+
+  defp add_card_to_meld(socket, meld_index, card_id) do
+    case Games.add_to_meld(socket.assigns.game_id, player_id(socket), meld_index, card_id) do
+      {:ok, _game} ->
+        {:noreply,
+         assign(socket,
+           selected_card_ids: List.delete(socket.assigns.selected_card_ids, card_id),
+           message: nil
+         )}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, message: format_error(reason))}
+    end
+  end
+
+  defp parse_meld_index(index) when is_integer(index) and index >= 0, do: {:ok, index}
+
+  defp parse_meld_index(index) when is_binary(index) do
+    case Integer.parse(index) do
+      {index, ""} when index >= 0 -> {:ok, index}
+      _ -> :error
+    end
+  end
+
+  defp parse_meld_index(_index), do: :error
 
   defp can_act?(socket) do
     game = socket.assigns.game
