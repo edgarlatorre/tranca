@@ -19,23 +19,30 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Elixir
+        id: beam
         uses: erlef/setup-beam@v1
         with:
           elixir-version: "1.20"
           otp-version: "29"
 
+      # The key includes the Elixir and OTP versions so a version bump
+      # doesn't restore a _build compiled for the old one. _build also holds
+      # the esbuild and tailwind binaries.
       - name: Cache deps and build
         uses: actions/cache@v4
         with:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-${{ hashFiles('**/mix.lock') }}
+          key: ${{ runner.os }}-mix-${{ steps.beam.outputs.elixir-version }}-${{ steps.beam.outputs.otp-version }}-${{ hashFiles('**/mix.lock') }}
           restore-keys: |
-            ${{ runner.os }}-mix-
+            ${{ runner.os }}-mix-${{ steps.beam.outputs.elixir-version }}-${{ steps.beam.outputs.otp-version }}-
 
       - name: Install dependencies
         run: mix deps.get
+
+      - name: Check for unused dependencies
+        run: mix deps.unlock --check-unused
 
       - name: Check formatting
         run: mix format --check-formatted
@@ -45,6 +52,14 @@ jobs:
 
       - name: Run Credo
         run: mix credo --strict
+
+      # Bundles app.js and app.css. LiveView tests don't run JavaScript, so
+      # this is the only step that catches a syntax error in a JS hook
+      # (such as the colocated CardDrag hook).
+      - name: Build assets
+        run: |
+          mix assets.setup
+          mix assets.build
 
       - name: Run tests
         run: mix test

@@ -95,22 +95,30 @@ mix credo --strict
 Run the full CI pipeline locally:
 
 ```bash
+MIX_ENV=test mix deps.unlock --check-unused
 MIX_ENV=test mix format --check-formatted
 MIX_ENV=test mix compile --warnings-as-errors
 MIX_ENV=test mix credo --strict
+MIX_ENV=test mix assets.build
 MIX_ENV=test mix test
 MIX_ENV=test mix coveralls
 ```
 
+`mix precommit` covers most of this in one command (it formats files instead of only checking them, and doesn't check coverage).
+
 ## CI
 
-GitHub Actions runs the full pipeline on every push and pull request:
+GitHub Actions runs the full pipeline on pushes to `main` and on pull requests into `main`:
 
+- Unused dependency check
 - Format check
 - Compilation with `--warnings-as-errors`
 - Credo strict analysis
+- Asset build (esbuild and Tailwind), which catches syntax errors in JS hooks that the tests don't run
 - Tests
 - Coverage check (minimum 85%)
+
+Each check fails the build when it finds a problem: an unformatted file, a compiler warning, a Credo issue, a JS syntax error, a failing test, or coverage below 85%.
 
 ## License
 
