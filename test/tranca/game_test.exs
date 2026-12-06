@@ -175,28 +175,121 @@ defmodule Tranca.GameTest do
     end
   end
 
-  describe "draw_from_discard/2" do
-    test "gives the top discard card to the current player" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-      discard_top = hd(game.discard_pile)
+  describe "take_discard_pile/3" do
+    setup do
+      %{
+        top: Card.new("top", :seven, :hearts, 5),
+        rest: [Card.new("r1", :king, :clubs, 10), Card.new("r2", :four, :spades, 5)],
+        h5: Card.new("h5", :five, :hearts, 5),
+        h6: Card.new("h6", :six, :hearts, 5),
+        other: Card.new("other", :queen, :diamonds, 10)
+      }
+    end
 
-      assert {:ok, game} = Game.draw_from_discard(game, current_player.id)
+    test "melds the top card with hand cards and takes the rest of the pile", c do
+      {game, player} = discard_game([c.h5, c.h6, c.other], [c.top | c.rest])
 
-      current_player = Enum.at(game.players, game.turn)
-      assert discard_top in current_player.hand
+      assert {:ok, game} =
+               Game.take_discard_pile(game, player.id, {:new_meld, [c.h5.id, c.h6.id]})
+
+      assert [meld] = game.teams.a.melds
+      assert Enum.map(meld.cards, & &1.id) == ["h5", "h6", "top"]
+      assert game.teams.a.first_meld_done
+      assert hand_of(game, player.id) == [c.other | c.rest]
       assert game.discard_pile == []
       assert game.drawn_this_turn
     end
 
-    test "rejects drawing when the discard pile is blocked by a black three" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-      black_three = Card.new("x", :three, :spades, 5)
-      game = %{game | discard_pile: [black_three]}
+    test "adds the top card to an existing team meld and takes the rest", c do
+      meld = Meld.new([Card.new("m4", :four, :hearts, 5), c.h5, c.h6])
+      {game, player} = discard_game([c.other], [c.top | c.rest], [meld])
+
+      assert {:ok, game} = Game.take_discard_pile(game, player.id, {:add_to_meld, 0})
+
+      assert [meld] = game.teams.a.melds
+      assert Enum.map(meld.cards, & &1.id) == ["m4", "h5", "h6", "top"]
+      assert hand_of(game, player.id) == [c.other | c.rest]
+      assert game.discard_pile == []
+      assert game.drawn_this_turn
+    end
+
+    test "works when the top card is the only card in the pile", c do
+      {game, player} = discard_game([c.h5, c.h6], [c.top])
+
+      assert {:ok, game} =
+               Game.take_discard_pile(game, player.id, {:new_meld, [c.h5.id, c.h6.id]})
+
+      assert hand_of(game, player.id) == []
+      assert game.discard_pile == []
+    end
+
+    test "rejects a new meld the top card doesn't fit", c do
+      {game, player} = discard_game([c.h5, c.other], [c.top | c.rest])
+
+      assert {:error, :invalid_meld} =
+               Game.take_discard_pile(game, player.id, {:new_meld, [c.h5.id, c.other.id]})
+    end
+
+    test "rejects a new meld with too few hand cards", c do
+      {game, player} = discard_game([c.h6], [c.top | c.rest])
+
+      assert {:error, :invalid_meld} =
+               Game.take_discard_pile(game, player.id, {:new_meld, [c.h6.id]})
+
+      assert {:error, :invalid_meld} = Game.take_discard_pile(game, player.id, {:new_meld, []})
+    end
+
+    test "rejects a same-rank set other than aces or 4s", c do
+      sevens = [Card.new("s1", :seven, :clubs, 5), Card.new("s2", :seven, :spades, 5)]
+      {game, player} = discard_game(sevens, [c.top | c.rest])
+
+      assert {:error, :same_rank_meld_not_allowed} =
+               Game.take_discard_pile(game, player.id, {:new_meld, ["s1", "s2"]})
+    end
+
+    test "rejects hand cards the player doesn't hold", c do
+      {game, player} = discard_game([c.h5], [c.top | c.rest])
+
+      assert {:error, :card_not_in_hand} =
+               Game.take_discard_pile(game, player.id, {:new_meld, [c.h5.id, "missing"]})
+    end
+
+    test "rejects adding the top card to a meld it doesn't fit", c do
+      meld =
+        Meld.new([
+          Card.new("a1", :ace, :hearts, 20),
+          Card.new("a2", :ace, :spades, 20),
+          Card.new("a3", :ace, :clubs, 20)
+        ])
+
+      {game, player} = discard_game([c.other], [c.top | c.rest], [meld])
+
+      assert {:error, :invalid_meld} = Game.take_discard_pile(game, player.id, {:add_to_meld, 0})
+    end
+
+    test "rejects a meld index the team doesn't have", c do
+      {game, player} = discard_game([c.other], [c.top | c.rest])
+
+      assert {:error, :invalid_meld_index} =
+               Game.take_discard_pile(game, player.id, {:add_to_meld, 0})
+
+      assert {:error, :invalid_meld_index} =
+               Game.take_discard_pile(game, player.id, {:add_to_meld, -1})
+    end
+
+    test "rejects an unknown way of using the top card", c do
+      {game, player} = discard_game([c.h5, c.h6], [c.top | c.rest])
+
+      assert {:error, :invalid_discard_use} =
+               Game.take_discard_pile(game, player.id, {:add_to_meld, "0"})
+    end
+
+    test "rejects taking the pile when a black three is on top", c do
+      black_three = Card.new("b3", :three, :spades, 5)
+      {game, player} = discard_game([c.h5, c.h6], [black_three | c.rest])
 
       assert {:error, :discard_blocked_by_black_three} =
-               Game.draw_from_discard(game, current_player.id)
+               Game.take_discard_pile(game, player.id, {:new_meld, [c.h5.id, c.h6.id]})
     end
 
     test "allows drawing from the deck when the discard pile is blocked" do
@@ -209,34 +302,34 @@ defmodule Tranca.GameTest do
       assert game.drawn_this_turn
     end
 
-    test "allows drawing from the discard pile when the top card is a red three" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-      red_three = Card.new("x", :three, :hearts, 5)
-      game = %{game | discard_pile: [red_three]}
+    test "rejects taking the pile after drawing", c do
+      {game, player} = discard_game([c.h5, c.h6], [c.top | c.rest])
+      {:ok, game} = Game.draw_from_deck(game, player.id)
 
-      assert {:ok, game} = Game.draw_from_discard(game, current_player.id)
-      assert red_three in Enum.find(game.players, &(&1.id == current_player.id)).hand
+      assert {:error, :already_drew} =
+               Game.take_discard_pile(game, player.id, {:new_meld, [c.h5.id, c.h6.id]})
     end
 
-    test "rejects drawing out of turn" do
-      game = started_game()
+    test "rejects taking the pile out of turn", c do
+      {game, _player} = discard_game([c.h5, c.h6], [c.top | c.rest])
       other_player = Enum.at(game.players, 1)
 
-      assert {:error, :not_your_turn} = Game.draw_from_discard(game, other_player.id)
+      assert {:error, :not_your_turn} =
+               Game.take_discard_pile(game, other_player.id, {:new_meld, [c.h5.id, c.h6.id]})
     end
 
-    test "rejects drawing when the game has not started" do
+    test "rejects taking the pile when the game has not started" do
       game = Game.new("game-1", 2)
-      assert {:error, :game_not_playing} = Game.draw_from_discard(game, "player-0")
+
+      assert {:error, :game_not_playing} =
+               Game.take_discard_pile(game, "player-0", {:add_to_meld, 0})
     end
 
-    test "rejects drawing when the discard pile is empty" do
-      game = started_game()
-      current_player = Enum.at(game.players, game.turn)
-      game = %{game | discard_pile: []}
+    test "rejects taking an empty discard pile", c do
+      {game, player} = discard_game([c.h5, c.h6], [])
 
-      assert {:error, :empty_discard_pile} = Game.draw_from_discard(game, current_player.id)
+      assert {:error, :empty_discard_pile} =
+               Game.take_discard_pile(game, player.id, {:new_meld, [c.h5.id, c.h6.id]})
     end
   end
 
@@ -1299,6 +1392,24 @@ defmodule Tranca.GameTest do
       game
     end)
   end
+
+  # Player 0's turn with a known hand and a discard pile of
+  # [top | rest] (top first).
+  defp discard_game(hand, pile, melds \\ []) do
+    game = started_game()
+    player = Enum.at(game.players, game.turn)
+
+    game =
+      game
+      |> update_player_hand_cards(player.id, hand)
+      |> Map.put(:discard_pile, pile)
+      |> put_in([Access.key(:teams), :a, Access.key(:melds)], melds)
+      |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], melds != [])
+
+    {game, player}
+  end
+
+  defp hand_of(game, player_id), do: Enum.find(game.players, &(&1.id == player_id)).hand
 
   defp update_player_hand_cards(game, player_id, new_hand) do
     players =

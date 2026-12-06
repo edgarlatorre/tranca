@@ -159,8 +159,8 @@
                   morto_count={length(@game.morto)}
                   morto_taken_by={@game.morto_taken_by}
                   on_draw_deck="draw_deck"
-                  on_draw_discard="draw_discard"
-                  discard_disabled={not @can_draw or @discard_blocked}
+                  on_take_discard="take_discard"
+                  discard_disabled={not @can_take_discard}
                 />
 
                 <div class="flex min-h-7 flex-col items-center gap-1.5 text-center">
@@ -223,6 +223,7 @@
                     if(length(@selected_card_ids) == 1 && @can_act, do: "replace_joker")
                   }
                   selected_card_id={List.first(@selected_card_ids)}
+                  on_add_discard_top={if(@can_take_discard, do: "take_discard_to_meld")}
                 />
               </div>
             </div>

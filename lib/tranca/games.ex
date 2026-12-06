@@ -292,12 +292,14 @@ defmodule Tranca.Games do
   end
 
   @doc """
-  Draws the top card from the discard pile for the given player.
+  Takes the whole discard pile for the given player, using its top card in
+  a new meld or an existing team meld. See `Tranca.Game.take_discard_pile/3`.
   """
-  @spec draw_from_discard(String.t(), String.t()) :: {:ok, Game.t()} | {:error, atom()}
-  def draw_from_discard(game_id, player_id) do
+  @spec take_discard_pile(String.t(), String.t(), Game.discard_use()) ::
+          {:ok, Game.t()} | {:error, atom()}
+  def take_discard_pile(game_id, player_id, use) do
     with {:ok, pid} <- via(game_id) do
-      GenServer.call(pid, {:draw_from_discard, player_id})
+      GenServer.call(pid, {:take_discard_pile, player_id, use})
     end
   end
 

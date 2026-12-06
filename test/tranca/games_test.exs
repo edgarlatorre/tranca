@@ -57,7 +57,9 @@ defmodule Tranca.GamesTest do
     test "rejects drawing from discard out of turn", %{game_id: game_id} do
       game = start_game_with_players(game_id)
       other_player = Enum.at(game.players, 1)
-      assert {:error, :not_your_turn} = Games.draw_from_discard(game_id, other_player.id)
+
+      assert {:error, :not_your_turn} =
+               Games.take_discard_pile(game_id, other_player.id, {:add_to_meld, 0})
     end
 
     test "rejects an invalid meld", %{game_id: game_id} do
@@ -91,12 +93,29 @@ defmodule Tranca.GamesTest do
       assert {:error, :not_your_turn} = Games.draw_from_deck(game_id, other_player.id)
     end
 
-    test "draws from the discard pile", %{game_id: game_id} do
+    test "takes the discard pile by melding its top card", %{game_id: game_id} do
       game = start_game_with_players(game_id)
-
       current_player = Enum.at(game.players, game.turn)
-      assert {:ok, game} = Games.draw_from_discard(game_id, current_player.id)
+
+      top = Card.new("top", :seven, :hearts, 5)
+      below = Card.new("below", :king, :clubs, 10)
+      h5 = Card.new("h5", :five, :hearts, 5)
+      h6 = Card.new("h6", :six, :hearts, 5)
+
+      game =
+        game
+        |> update_player_hand(current_player.id, [h5, h6])
+        |> Map.put(:discard_pile, [top, below])
+
+      {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
+      :sys.replace_state(pid, fn state -> %{state | game: game} end)
+
+      assert {:ok, game} =
+               Games.take_discard_pile(game_id, current_player.id, {:new_meld, ["h5", "h6"]})
+
       assert game.drawn_this_turn
+      assert game.discard_pile == []
+      assert [_meld] = game.teams.a.melds
     end
 
     test "melds cards from the player's hand", %{game_id: game_id} do
@@ -146,7 +165,10 @@ defmodule Tranca.GamesTest do
     test "returns an error for missing games" do
       assert {:error, :game_not_found} = Games.get_game("missing-game")
       assert {:error, :game_not_found} = Games.draw_from_deck("missing-game", "x")
-      assert {:error, :game_not_found} = Games.draw_from_discard("missing-game", "x")
+
+      assert {:error, :game_not_found} =
+               Games.take_discard_pile("missing-game", "x", {:add_to_meld, 0})
+
       assert {:error, :game_not_found} = Games.discard("missing-game", "x", "y")
       assert {:error, :game_not_found} = Games.meld("missing-game", "x", ["y"])
       assert {:error, :game_not_found} = Games.replace_joker("missing-game", "x", 0, "y")

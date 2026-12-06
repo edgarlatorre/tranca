@@ -74,10 +74,25 @@ defmodule TrancaWeb.GameLive do
     end
   end
 
-  def handle_event("draw_discard", _params, socket) do
-    case Games.draw_from_discard(socket.assigns.game_id, player_id(socket)) do
-      {:ok, _game} -> {:noreply, assign(socket, message: nil)}
-      {:error, reason} -> {:noreply, assign(socket, message: format_error(reason))}
+  def handle_event("take_discard", _params, socket) do
+    case socket.assigns.selected_card_ids do
+      [] ->
+        {:noreply,
+         assign(socket,
+           message:
+             "To take the discard pile, select cards to meld with its top card, " <>
+               "or add it to one of your team's melds."
+         )}
+
+      card_ids ->
+        take_discard_pile(socket, {:new_meld, card_ids})
+    end
+  end
+
+  def handle_event("take_discard_to_meld", %{"meld_index" => index}, socket) do
+    case Integer.parse(index) do
+      {meld_index, ""} -> take_discard_pile(socket, {:add_to_meld, meld_index})
+      _ -> {:noreply, assign(socket, message: format_error(:invalid_meld_index))}
     end
   end
 
@@ -210,6 +225,16 @@ defmodule TrancaWeb.GameLive do
     end
   end
 
+  defp take_discard_pile(socket, use) do
+    case Games.take_discard_pile(socket.assigns.game_id, player_id(socket), use) do
+      {:ok, _game} ->
+        {:noreply, assign(socket, selected_card_ids: [], message: nil)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, message: format_take_discard_error(reason, use))}
+    end
+  end
+
   defp generate_game_code do
     bytes = :crypto.strong_rand_bytes(8)
 
@@ -252,6 +277,7 @@ defmodule TrancaWeb.GameLive do
       my_turn: false,
       can_draw: false,
       can_act: false,
+      can_take_discard: false,
       discard_blocked: false,
       seats: %{},
       turn_player_id: nil,
@@ -268,6 +294,7 @@ defmodule TrancaWeb.GameLive do
         can_draw: can_draw?(socket),
         can_act: can_act?(socket),
         discard_blocked: discard_blocked?(socket),
+        can_take_discard: can_take_discard?(socket),
         seats: seat_positions(game, socket.assigns.current_player),
         turn_player_id: turn_player_id(game)
       )
@@ -307,10 +334,20 @@ defmodule TrancaWeb.GameLive do
   # what to do next.
   defp turn_status(assigns) do
     cond do
-      assigns.game.status != :playing -> nil
-      assigns.can_draw -> "Your turn · draw from the deck or discard pile"
-      assigns.can_act -> "Your turn · meld, then discard to end your turn"
-      true -> waiting_on(assigns.game, assigns.turn_player_id)
+      assigns.game.status != :playing ->
+        nil
+
+      assigns.can_take_discard ->
+        "Your turn · draw from the deck, or meld the discard top to take the pile"
+
+      assigns.can_draw ->
+        "Your turn · draw from the deck"
+
+      assigns.can_act ->
+        "Your turn · meld, then discard to end your turn"
+
+      true ->
+        waiting_on(assigns.game, assigns.turn_player_id)
     end
   end
 
@@ -376,6 +413,11 @@ defmodule TrancaWeb.GameLive do
     my_turn?(socket) && game.status == :playing && not game.drawn_this_turn
   end
 
+  defp can_take_discard?(socket) do
+    !!can_draw?(socket) and socket.assigns.game.discard_pile != [] and
+      not discard_blocked?(socket)
+  end
+
   defp can_act?(socket) do
     game = socket.assigns.game
     my_turn?(socket) && game.status == :playing && game.drawn_this_turn
@@ -404,7 +446,26 @@ defmodule TrancaWeb.GameLive do
   defp format_error(:no_joker_in_meld), do: "That meld has no joker to replace."
   defp format_error(:invalid_replacement_card), do: "Selected card cannot replace the joker."
   defp format_error(:invalid_meld_index), do: "Invalid meld."
+  defp format_error(:empty_discard_pile), do: "The discard pile is empty."
   defp format_error(_reason), do: "Could not perform that action."
+
+  # Explains why the discard pile could not be taken. Meld errors mean the
+  # top card can't be used the way the player chose.
+  defp format_take_discard_error(:invalid_meld, {:new_meld, _card_ids}) do
+    "You can only take the discard pile if its top card makes a valid meld " <>
+      "with the selected cards."
+  end
+
+  defp format_take_discard_error(:same_rank_meld_not_allowed, {:new_meld, _card_ids}) do
+    "You can only take the discard pile if its top card makes a valid meld " <>
+      "with the selected cards. " <> format_error(:same_rank_meld_not_allowed)
+  end
+
+  defp format_take_discard_error(:invalid_meld, {:add_to_meld, _index}) do
+    "The top card of the discard pile doesn't fit that meld."
+  end
+
+  defp format_take_discard_error(reason, _use), do: format_error(reason)
 
   # True when exactly one card is selected and it is a red 3.
   defp selected_red_three?(player, [card_id]) do

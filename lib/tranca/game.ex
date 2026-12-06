@@ -306,28 +306,82 @@ defmodule Tranca.Game do
   def draw_from_deck(%__MODULE__{}, _player_id),
     do: {:error, :game_not_playing}
 
-  @doc """
-  Draws the top card from the discard pile for the given player.
-
-  Drawing is blocked when the top card is a black three.
+  @typedoc """
+  How the top card of the discard pile is used when taking the pile:
+  melded with cards from the player's hand, or added to one of the
+  team's existing melds (by index).
   """
-  @spec draw_from_discard(t(), String.t()) :: {:ok, t()} | {:error, atom()}
-  def draw_from_discard(%__MODULE__{status: :playing} = game, player_id) do
+  @type discard_use :: {:new_meld, [String.t()]} | {:add_to_meld, non_neg_integer()}
+
+  @doc """
+  Takes the whole discard pile as the player's draw for the turn.
+
+  The top card must be used straight away, as given by `use`:
+
+    * `{:new_meld, hand_card_ids}` lays down a new meld made of the top
+      card and the given cards from the player's hand, or
+    * `{:add_to_meld, meld_index}` adds the top card to one of the team's
+      existing melds.
+
+  The resulting meld must be valid (see `Tranca.Game.Meld.validate/1`).
+  Every other card in the pile goes to the player's hand, leaving the
+  discard pile empty. Nothing changes if the top card can't be used.
+
+  Taking the pile is blocked when the top card is a black three.
+  """
+  @spec take_discard_pile(t(), String.t(), discard_use()) :: {:ok, t()} | {:error, atom()}
+  def take_discard_pile(%__MODULE__{status: :playing} = game, player_id, use) do
     with :ok <- validate_turn(game, player_id),
          :ok <- validate_not_drawn(game),
          :ok <- validate_discard_not_blocked(game),
-         {card, discard_pile} <- List.pop_at(game.discard_pile, 0) do
-      if card do
-        game = give_card_to_player(game, player_id, card)
-        {:ok, %{game | discard_pile: discard_pile, drawn_this_turn: true}}
-      else
-        {:error, :empty_discard_pile}
-      end
+         [top | rest] <- game.discard_pile,
+         {:ok, game} <- meld_discard_top(game, player_id, top, use) do
+      game =
+        game
+        |> give_cards_to_player(player_id, rest)
+        |> Map.merge(%{discard_pile: [], drawn_this_turn: true})
+
+      {:ok, game}
+    else
+      [] -> {:error, :empty_discard_pile}
+      error -> error
     end
   end
 
-  def draw_from_discard(%__MODULE__{}, _player_id),
+  def take_discard_pile(%__MODULE__{}, _player_id, _use),
     do: {:error, :game_not_playing}
+
+  defp meld_discard_top(game, player_id, top, {:new_meld, card_ids}) when is_list(card_ids) do
+    current_player = Enum.at(game.players, game.turn)
+
+    with {:ok, cards, hand} <- remove_cards_from_hand(game, player_id, card_ids),
+         meld = Meld.new([top | cards]),
+         :ok <- Meld.validate(meld) do
+      game =
+        game
+        |> update_player_hand(player_id, hand)
+        |> add_meld_to_team(current_player.team, meld)
+
+      {:ok, game}
+    end
+  end
+
+  defp meld_discard_top(game, _player_id, top, {:add_to_meld, meld_index})
+       when is_integer(meld_index) do
+    current_player = Enum.at(game.players, game.turn)
+    team = Map.fetch!(game.teams, current_player.team)
+
+    with %Meld{} = meld <- meld_index >= 0 && Enum.at(team.melds, meld_index),
+         updated_meld = Meld.new(meld.cards ++ [top]),
+         :ok <- Meld.validate(updated_meld) do
+      {:ok, update_meld(game, current_player.team, meld_index, updated_meld)}
+    else
+      falsy when falsy in [nil, false] -> {:error, :invalid_meld_index}
+      error -> error
+    end
+  end
+
+  defp meld_discard_top(_game, _player_id, _top, _use), do: {:error, :invalid_discard_use}
 
   @doc """
   Discards a card from the player's hand to the discard pile.

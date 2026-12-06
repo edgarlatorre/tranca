@@ -234,32 +234,110 @@ defmodule TrancaWeb.GameLiveTest do
       assert length(hd(game.teams.a.melds).cards) == 4
     end
 
-    test "draws a card from the discard pile", %{conn: conn} do
+    test "takes the discard pile by melding its top card with selected cards", %{conn: conn} do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
-      setup_playing_game("draw-discard-game", 2, ["player-1", "player-2"])
+      setup_playing_game("take-discard-game", 2, ["player-1", "player-2"])
 
-      safe_discard = Card.new("safe-discard", :five, :hearts, 5)
+      top = Card.new("pile-top", :seven, :hearts, 5)
+      below = Card.new("pile-below", :king, :clubs, 10)
+      h5 = Card.new("h5", :five, :hearts, 5)
+      h6 = Card.new("h6", :six, :hearts, 5)
+      put_discard_pile("take-discard-game", [top, below])
+      prepare_player_hand("take-discard-game", "player-0", [h5, h6])
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("draw-discard-game")
+      {:ok, view, _html} = live(conn, ~p"/games/take-discard-game")
+
+      assert has_element?(view, "#turn-status", "meld the discard top")
+
+      view |> element("button[phx-value-card_id='h5']") |> render_click()
+      view |> element("button[phx-value-card_id='h6']") |> render_click()
+      view |> element("#take-discard") |> render_click()
+
+      assert {:ok, game} = Games.get_game("take-discard-game")
+      player = Enum.find(game.players, &(&1.user_id == "player-1"))
+      assert player.hand == [below]
+      assert game.discard_pile == []
+      assert game.drawn_this_turn
+      assert [meld] = game.teams.a.melds
+      assert top in meld.cards
+
+      assert has_element?(view, "#own-melds-meld-0 #table-card-pile-top")
+      refute has_element?(view, "#table-message")
+    end
+
+    test "takes the discard pile by adding its top card to a team meld", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      setup_playing_game("take-discard-meld-game", 2, ["player-1", "player-2"])
+
+      top = Card.new("pile-top", :seven, :hearts, 5)
+      below = Card.new("pile-below", :king, :clubs, 10)
+
+      meld =
+        Meld.new([
+          Card.new("m4", :four, :hearts, 5),
+          Card.new("m5", :five, :hearts, 5),
+          Card.new("m6", :six, :hearts, 5)
+        ])
+
+      {:ok, pid} = Tranca.Games.Supervisor.lookup("take-discard-meld-game")
 
       :sys.replace_state(pid, fn state ->
-        %{state | game: %{state.game | discard_pile: [safe_discard]}}
+        state = put_in(state.game.teams.a.melds, [meld])
+        %{state | game: %{state.game | discard_pile: [top, below]}}
       end)
 
-      {:ok, view, _html} = live(conn, ~p"/games/draw-discard-game")
+      {:ok, view, _html} = live(conn, ~p"/games/take-discard-meld-game")
 
-      assert {:ok, game_before} = Games.get_game("draw-discard-game")
-      hand_size = length(Enum.find(game_before.players, &(&1.user_id == "player-1")).hand)
+      view |> element("#own-melds-add-discard-top-0") |> render_click()
 
-      view
-      |> element("button[phx-click='draw_discard']")
-      |> render_click()
+      assert {:ok, game} = Games.get_game("take-discard-meld-game")
+      assert [meld] = game.teams.a.melds
+      assert length(meld.cards) == 4
+      assert top in meld.cards
+      assert below in Enum.find(game.players, &(&1.user_id == "player-1")).hand
+      assert game.discard_pile == []
+      refute has_element?(view, "#own-melds-add-discard-top-0")
+    end
 
-      assert {:ok, game_after} = Games.get_game("draw-discard-game")
-      player = Enum.find(game_after.players, &(&1.user_id == "player-1"))
-      assert length(player.hand) == hand_size + 1
-      assert safe_discard in player.hand
-      assert game_after.drawn_this_turn
+    test "explains how to take the discard pile when no cards are selected", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      setup_playing_game("take-discard-empty-game", 2, ["player-1", "player-2"])
+
+      put_discard_pile("take-discard-empty-game", [Card.new("pile-top", :seven, :hearts, 5)])
+
+      {:ok, view, _html} = live(conn, ~p"/games/take-discard-empty-game")
+
+      view |> element("#take-discard") |> render_click()
+
+      assert has_element?(view, "#table-message", "select cards to meld with its top card")
+      assert {:ok, game} = Games.get_game("take-discard-empty-game")
+      refute game.drawn_this_turn
+      assert length(game.discard_pile) == 1
+    end
+
+    test "rejects taking the discard pile when the top card makes no meld", %{conn: conn} do
+      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      setup_playing_game("take-discard-invalid-game", 2, ["player-1", "player-2"])
+
+      top = Card.new("pile-top", :seven, :hearts, 5)
+      put_discard_pile("take-discard-invalid-game", [top])
+
+      prepare_player_hand("take-discard-invalid-game", "player-0", [
+        Card.new("k1", :king, :clubs, 10),
+        Card.new("q1", :queen, :diamonds, 10)
+      ])
+
+      {:ok, view, _html} = live(conn, ~p"/games/take-discard-invalid-game")
+
+      view |> element("button[phx-value-card_id='k1']") |> render_click()
+      view |> element("button[phx-value-card_id='q1']") |> render_click()
+      view |> element("#take-discard") |> render_click()
+
+      assert has_element?(view, "#table-message", "only take the discard pile")
+      assert {:ok, game} = Games.get_game("take-discard-invalid-game")
+      refute game.drawn_this_turn
+      assert game.discard_pile == [top]
+      assert game.teams.a.melds == []
     end
 
     test "shows an error when melding invalid cards", %{conn: conn} do
@@ -354,7 +432,7 @@ defmodule TrancaWeb.GameLiveTest do
 
       assert has_element?(view, "#meld-selected[disabled]")
       assert has_element?(view, "#discard-selected[disabled]")
-      assert has_element?(view, "button[phx-click='draw_discard'][disabled]")
+      assert has_element?(view, "#take-discard[disabled]")
     end
 
     test "shows morto indicator when morto is available", %{conn: conn} do
@@ -497,7 +575,7 @@ defmodule TrancaWeb.GameLiveTest do
       {:ok, view, _html} = live(conn, ~p"/games/black-three-game")
 
       assert has_element?(view, "#black-three-block", "blocked by a black three")
-      assert has_element?(view, "button[phx-click='draw_discard'][disabled]")
+      assert has_element?(view, "#take-discard[disabled]")
     end
 
     test "shows round end screen with breakdown", %{conn: conn} do
@@ -726,6 +804,14 @@ defmodule TrancaWeb.GameLiveTest do
     setup_waiting_game(game_id, player_count, user_ids)
     {:ok, %{status: :playing} = game} = Games.get_game(game_id)
     {:ok, game}
+  end
+
+  defp put_discard_pile(game_id, pile) do
+    {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
+
+    :sys.replace_state(pid, fn state ->
+      %{state | game: %{state.game | discard_pile: pile}}
+    end)
   end
 
   defp prepare_player_hand(game_id, player_id, hand) do
