@@ -9,6 +9,8 @@ defmodule TrancaWeb.GameComponents do
 
   use Phoenix.Component
 
+  import TrancaWeb.CoreComponents, only: [icon: 1]
+
   alias Tranca.Game.Card
 
   @card_sizes [:xs, :sm, :md, :lg]
@@ -148,15 +150,31 @@ defmodule TrancaWeb.GameComponents do
   Renders a player's hand as an overlapping row of selectable cards.
 
   Cards wrap onto more rows on narrow screens instead of scrolling.
+
+  When `draggable` is true, cards can also be dragged (with a mouse or by
+  touch) onto any element marked with `data-drop`: the discard pile
+  (`data-drop="discard"`), one of the team's melds (`data-drop="meld"`
+  plus `data-meld-index`), or the team's meld area (`data-drop="new_meld"`)
+  to lay down a new meld, or to place a red 3 on its own when a single
+  red 3 is dropped there. Dragging a selected card carries every selected
+  card along; dragging an unselected card carries just that card. A drop
+  pushes a `drop_card` event with the `card_ids` and the target. A tap or
+  click without moving still selects the card.
   """
   attr :cards, :list, required: true
   attr :selected_ids, :list, default: []
   attr :on_select, :string, required: true
   attr :disabled, :boolean, default: false
+  attr :draggable, :boolean, default: false
 
   def game_hand(assigns) do
     ~H"""
-    <div id="player-hand" class="flex flex-wrap justify-center gap-y-3 pl-4 sm:pl-5 pt-3">
+    <div
+      id="player-hand"
+      phx-hook=".CardDrag"
+      data-drag={to_string(@draggable and not @disabled)}
+      class="flex flex-wrap justify-center gap-y-3 pl-4 sm:pl-5 pt-3"
+    >
       <%= for card <- @cards do %>
         <.game_card
           id={"hand-card-#{card.id}"}
@@ -164,11 +182,248 @@ defmodule TrancaWeb.GameComponents do
           selected={card.id in @selected_ids}
           phx-click={@on_select}
           phx-value-card_id={card.id}
+          data-card-id={card.id}
+          data-selected={card.id in @selected_ids}
+          data-red-three={Card.red_three?(card)}
           disabled={@disabled}
-          class="-ml-4 sm:-ml-5 motion-safe:animate-card-in"
+          class={[
+            "-ml-4 sm:-ml-5 motion-safe:animate-card-in",
+            @draggable && "touch-none cursor-grab"
+          ]}
         />
       <% end %>
     </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".CardDrag">
+      // Drag hand cards onto drop targets with pointer events, so it works
+      // with a mouse and with touch. A press only turns into a drag after
+      // the pointer moves a few pixels; otherwise it stays a normal click
+      // that selects the card.
+      const DRAG_THRESHOLD = 8
+      // How much of each card shows when several are dragged as a stack.
+      const STACK_STEP = 0.4
+
+      export default {
+        mounted() {
+          this.press = null
+          this.suppressClickUntil = 0
+
+          this.onPointerDown = e => this.pointerDown(e)
+          this.onPointerMove = e => this.pointerMove(e)
+          this.onPointerUp = e => this.pointerUp(e)
+          this.onPointerCancel = () => this.cancel()
+          this.onKeyDown = e => { if (e.key === "Escape") this.cancel() }
+          // Runs before LiveView's click handling, so a drag doesn't also
+          // select the card.
+          this.onClickCapture = e => {
+            if (Date.now() < this.suppressClickUntil) {
+              e.preventDefault()
+              e.stopPropagation()
+            }
+          }
+
+          this.el.addEventListener("pointerdown", this.onPointerDown)
+          this.el.addEventListener("click", this.onClickCapture, true)
+        },
+
+        destroyed() {
+          this.cancel()
+          this.el.removeEventListener("pointerdown", this.onPointerDown)
+          this.el.removeEventListener("click", this.onClickCapture, true)
+        },
+
+        pointerDown(e) {
+          if (this.el.dataset.drag !== "true") return
+          if (e.pointerType === "mouse" && e.button !== 0) return
+
+          const card = e.target.closest("[data-card-id]")
+          if (!card || card.disabled || !this.el.contains(card)) return
+
+          this.press = {
+            card,
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            dragging: false,
+            ghost: null,
+            target: null,
+          }
+
+          window.addEventListener("pointermove", this.onPointerMove, {passive: false})
+          window.addEventListener("pointerup", this.onPointerUp)
+          window.addEventListener("pointercancel", this.onPointerCancel)
+          window.addEventListener("keydown", this.onKeyDown)
+        },
+
+        pointerMove(e) {
+          const press = this.press
+          if (!press || e.pointerId !== press.pointerId) return
+
+          if (!press.dragging) {
+            const dx = e.clientX - press.startX
+            const dy = e.clientY - press.startY
+            if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+            this.startDrag()
+          }
+
+          e.preventDefault()
+          this.moveGhost(e.clientX, e.clientY)
+          this.setTarget(this.dropTargetAt(e.clientX, e.clientY))
+        },
+
+        pointerUp(e) {
+          const press = this.press
+          if (!press || e.pointerId !== press.pointerId) return
+
+          if (!press.dragging) {
+            this.stopListening()
+            this.press = null
+            return
+          }
+
+          // The browser fires a click after pointerup; don't let it select.
+          this.suppressClickUntil = Date.now() + 400
+
+          const target = this.dropTargetAt(e.clientX, e.clientY)
+
+          if (target) {
+            const payload = {
+              card_ids: press.cards.map(c => c.dataset.cardId),
+              target: target.dataset.drop,
+            }
+            if (target.dataset.meldIndex !== undefined) {
+              payload.meld_index = target.dataset.meldIndex
+            }
+            this.finish({returnToHand: false})
+            this.pushEvent("drop_card", payload)
+          } else {
+            this.finish({returnToHand: true})
+          }
+        },
+
+        cancel() {
+          if (!this.press) return
+          if (this.press.dragging) {
+            this.suppressClickUntil = Date.now() + 400
+            this.finish({returnToHand: true})
+          } else {
+            this.stopListening()
+            this.press = null
+          }
+        },
+
+        // Dragging a selected card carries the whole selection (to lay down
+        // a new meld); dragging any other card carries just that card.
+        draggedCards(card) {
+          if (card.dataset.selected === undefined) return [card]
+          return Array.from(this.el.querySelectorAll("[data-card-id][data-selected]"))
+        },
+
+        startDrag() {
+          const press = this.press
+          const rect = press.card.getBoundingClientRect()
+          const cards = this.draggedCards(press.card)
+          const step = rect.width * STACK_STEP
+
+          // A fanned stack of copies of the dragged cards that follows the
+          // pointer.
+          const ghost = document.createElement("div")
+          ghost.className = "drag-ghost"
+          ghost.setAttribute("aria-hidden", "true")
+
+          cards.forEach((card, index) => {
+            const copy = card.cloneNode(true)
+            copy.removeAttribute("id")
+            copy.removeAttribute("phx-click")
+            copy.classList.add("drag-ghost-card")
+            copy.style.width = `${rect.width}px`
+            copy.style.height = `${rect.height}px`
+            if (index > 0) copy.style.marginLeft = `${step - rect.width}px`
+            ghost.appendChild(copy)
+          })
+
+          if (cards.length > 1) {
+            const badge = document.createElement("span")
+            badge.className = "drag-ghost-count"
+            badge.textContent = cards.length
+            ghost.appendChild(badge)
+          }
+
+          document.body.appendChild(ghost)
+
+          // Keep the grabbed card under the pointer where it was picked up.
+          press.stackOffset = cards.indexOf(press.card) * step
+          press.offsetX = press.startX - rect.left + press.stackOffset
+          press.offsetY = press.startY - rect.top
+          press.cards = cards
+          press.ghost = ghost
+          press.dragging = true
+
+          cards.forEach(card => card.classList.add("drag-source"))
+          document.documentElement.classList.add("dragging-card")
+          // A lone red 3 is placed on its own rather than melded; the meld
+          // area's slot says so.
+          const loneRedThree = cards.length === 1 && cards[0].dataset.redThree !== undefined
+          document.documentElement.classList.toggle("dragging-red-three", loneRedThree)
+        },
+
+        moveGhost(x, y) {
+          const {ghost, offsetX, offsetY} = this.press
+          ghost.style.left = `${x - offsetX}px`
+          ghost.style.top = `${y - offsetY}px`
+        },
+
+        // The ghost ignores pointer events (see .drag-ghost), so this finds
+        // whatever is under the pointer.
+        dropTargetAt(x, y) {
+          const el = document.elementFromPoint(x, y)
+          return el ? el.closest("[data-drop]") : null
+        },
+
+        setTarget(target) {
+          const press = this.press
+          if (press.target === target) return
+          if (press.target) press.target.removeAttribute("data-drop-hover")
+          if (target) target.setAttribute("data-drop-hover", "")
+          press.target = target
+        },
+
+        finish({returnToHand}) {
+          const press = this.press
+          this.stopListening()
+          this.press = null
+
+          if (press.target) press.target.removeAttribute("data-drop-hover")
+          document.documentElement.classList.remove("dragging-card", "dragging-red-three")
+
+          const {ghost, card, cards, stackOffset} = press
+          const restore = () => {
+            ghost.remove()
+            cards.forEach(c => c.classList.remove("drag-source"))
+          }
+
+          const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          if (!returnToHand || reduceMotion || !card.isConnected) {
+            restore()
+            return
+          }
+
+          // Fly the cards back towards their place in the hand.
+          const rect = card.getBoundingClientRect()
+          ghost.classList.add("drag-ghost-return")
+          ghost.style.left = `${rect.left - stackOffset}px`
+          ghost.style.top = `${rect.top}px`
+          ghost.addEventListener("transitionend", restore, {once: true})
+          setTimeout(restore, 300)
+        },
+
+        stopListening() {
+          window.removeEventListener("pointermove", this.onPointerMove)
+          window.removeEventListener("pointerup", this.onPointerUp)
+          window.removeEventListener("pointercancel", this.onPointerCancel)
+          window.removeEventListener("keydown", this.onKeyDown)
+        },
+      }
+    </script>
     """
   end
 
@@ -219,6 +474,7 @@ defmodule TrancaWeb.GameComponents do
       <button
         id="take-discard"
         type="button"
+        data-drop="discard"
         phx-click={@on_take_discard}
         disabled={@discard_disabled}
         aria-label={"Take the discard pile (#{@discard_count} cards)"}
@@ -328,8 +584,12 @@ defmodule TrancaWeb.GameComponents do
   Renders one team's melds on its side of the table, with each meld's
   cards fanned like real cards.
 
-  Action buttons (add a card, add the discard pile's top card) are only shown when the corresponding event names are given, so
-  pass them only for the player's own team.
+  Action buttons (add a card, add the discard pile's top card) are only
+  shown when the corresponding event names are given, so pass them only
+  for the player's own team. Likewise, set `droppable` only for the
+  player's own team: it makes each meld a target for a dragged hand card,
+  and the whole area a target for laying down a new meld (a "New meld"
+  slot appears there while a card is being dragged).
   """
   attr :id, :string, required: true
   attr :team_id, :atom, required: true
@@ -338,10 +598,11 @@ defmodule TrancaWeb.GameComponents do
   attr :on_add_to_meld, :string, default: nil
   attr :selected_card_id, :string, default: nil
   attr :on_add_discard_top, :string, default: nil
+  attr :droppable, :boolean, default: false
 
   def game_melds(assigns) do
     ~H"""
-    <div id={@id} class="space-y-2">
+    <div id={@id} data-drop={@droppable && "new_meld"} class="space-y-2 rounded-2xl p-1">
       <h3 class="text-center text-[0.7rem] sm:text-xs font-semibold uppercase tracking-[0.14em] text-white/60">
         {@label} · Team {String.upcase(to_string(@team_id))}
       </h3>
@@ -366,11 +627,16 @@ defmodule TrancaWeb.GameComponents do
         <% end %>
 
         <%= if @team.melds == [] and @team.red_threes == [] do %>
-          <p class="self-center text-xs italic text-white/40">No melds yet</p>
+          <p class="no-melds-hint self-center text-xs italic text-white/40">No melds yet</p>
         <% end %>
 
         <%= for {meld, index} <- Enum.with_index(@team.melds) do %>
-          <div id={"#{@id}-meld-#{index}"} class="flex flex-col items-center gap-1">
+          <div
+            id={"#{@id}-meld-#{index}"}
+            data-drop={@droppable && "meld"}
+            data-meld-index={@droppable && index}
+            class="flex flex-col items-center gap-1 rounded-xl"
+          >
             <div class={[
               "flex pl-5 sm:pl-6 rounded-lg",
               meld.type in [:limpa, :suja] && "canastra-glow"
@@ -416,6 +682,17 @@ defmodule TrancaWeb.GameComponents do
                 </button>
               <% end %>
             </div>
+          </div>
+        <% end %>
+        <%!-- Shown only while a card is being dragged (see .new-meld-slot in app.css) --%>
+        <%= if @droppable do %>
+          <div
+            id={"#{@id}-new-meld-slot"}
+            class="new-meld-slot hidden h-12 sm:h-16 items-center justify-center rounded-lg border-2 border-dashed border-amber-200/70 px-3 text-xs font-semibold text-amber-100"
+          >
+            <.icon name="hero-plus" class="mr-1 size-4" />
+            <span class="new-meld-label">New meld</span>
+            <span class="red-three-label hidden">Place red 3</span>
           </div>
         <% end %>
       </div>
