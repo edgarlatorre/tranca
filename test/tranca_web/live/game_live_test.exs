@@ -3,8 +3,9 @@ defmodule TrancaWeb.GameLiveTest do
   use TrancaWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+  import Tranca.Factory
+  import Tranca.GameHelpers
 
-  alias Tranca.Game.Card
   alias Tranca.Game.Meld
   alias Tranca.Games
 
@@ -162,16 +163,15 @@ defmodule TrancaWeb.GameLiveTest do
       setup_playing_game("meld-game", 2, ["player-1", "player-2"])
 
       meld_cards = [
-        Card.new("meld-1", :ace, :hearts, 20),
-        Card.new("meld-2", :ace, :diamonds, 20),
-        Card.new("meld-3", :ace, :spades, 20),
-        Card.new("meld-4", :ace, :clubs, 20)
+        build(:card, rank: :ace, suit: :hearts),
+        build(:card, rank: :ace, suit: :diamonds),
+        build(:card, rank: :ace, suit: :spades),
+        build(:card, rank: :ace, suit: :clubs)
       ]
 
-      prepare_player_hand(
+      update_server_game(
         "meld-game",
-        "player-0",
-        meld_cards ++ [Card.new("extra", :two, :hearts, 20)]
+        &put_hand(&1, "player-0", meld_cards ++ [build(:card, rank: :two, suit: :hearts)])
       )
 
       {:ok, _game} = Games.draw_from_deck("meld-game", "player-0")
@@ -198,26 +198,18 @@ defmodule TrancaWeb.GameLiveTest do
 
       base_meld =
         Meld.new([
-          Card.new("four-1", :four, :hearts, 5),
-          Card.new("four-2", :four, :diamonds, 5),
-          Card.new("four-3", :four, :spades, 5)
+          build(:card, id: "four-1", rank: :four, suit: :hearts),
+          build(:card, id: "four-2", rank: :four, suit: :diamonds),
+          build(:card, rank: :four, suit: :spades)
         ])
 
-      extra = Card.new("four-4", :four, :clubs, 5)
+      extra = build(:card, id: "four-4", rank: :four, suit: :clubs)
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("add-game")
-
-      :sys.replace_state(pid, fn state ->
-        game = state.game
-
-        game =
-          game
-          |> put_in([Access.key(:teams), :a, Access.key(:melds)], [base_meld])
-          |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
-          |> update_player_hand("player-0", [extra])
-          |> Map.put(:drawn_this_turn, true)
-
-        %{state | game: game}
+      update_server_game("add-game", fn game ->
+        game
+        |> put_melds(:a, [base_meld])
+        |> put_hand("player-0", [extra])
+        |> Map.put(:drawn_this_turn, true)
       end)
 
       {:ok, view, _html} = live(conn, ~p"/games/add-game")
@@ -238,19 +230,19 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("take-discard-game", 2, ["player-1", "player-2"])
 
-      top = Card.new("pile-top", :seven, :hearts, 5)
-      below = Card.new("pile-below", :king, :clubs, 10)
-      h5 = Card.new("h5", :five, :hearts, 5)
-      h6 = Card.new("h6", :six, :hearts, 5)
-      put_discard_pile("take-discard-game", [top, below])
-      prepare_player_hand("take-discard-game", "player-0", [h5, h6])
+      top = build(:card, id: "pile-top", rank: :seven, suit: :hearts)
+      below = build(:card, id: "pile-below", rank: :king, suit: :clubs)
+      h5 = build(:card, rank: :five, suit: :hearts)
+      h6 = build(:card, rank: :six, suit: :hearts)
+      update_server_game("take-discard-game", &%{&1 | discard_pile: [top, below]})
+      update_server_game("take-discard-game", &put_hand(&1, "player-0", [h5, h6]))
 
       {:ok, view, _html} = live(conn, ~p"/games/take-discard-game")
 
       assert has_element?(view, "#turn-status", "meld the discard top")
 
-      view |> element("button[phx-value-card_id='h5']") |> render_click()
-      view |> element("button[phx-value-card_id='h6']") |> render_click()
+      view |> element("#hand-card-#{h5.id}") |> render_click()
+      view |> element("#hand-card-#{h6.id}") |> render_click()
       view |> element("#take-discard") |> render_click()
 
       assert {:ok, game} = Games.get_game("take-discard-game")
@@ -269,21 +261,20 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("take-discard-meld-game", 2, ["player-1", "player-2"])
 
-      top = Card.new("pile-top", :seven, :hearts, 5)
-      below = Card.new("pile-below", :king, :clubs, 10)
+      top = build(:card, id: "pile-top", rank: :seven, suit: :hearts)
+      below = build(:card, id: "pile-below", rank: :king, suit: :clubs)
 
       meld =
         Meld.new([
-          Card.new("m4", :four, :hearts, 5),
-          Card.new("m5", :five, :hearts, 5),
-          Card.new("m6", :six, :hearts, 5)
+          build(:card, rank: :four, suit: :hearts),
+          build(:card, rank: :five, suit: :hearts),
+          build(:card, rank: :six, suit: :hearts)
         ])
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("take-discard-meld-game")
-
-      :sys.replace_state(pid, fn state ->
-        state = put_in(state.game.teams.a.melds, [meld])
-        %{state | game: %{state.game | discard_pile: [top, below]}}
+      update_server_game("take-discard-meld-game", fn game ->
+        game
+        |> put_melds(:a, [meld])
+        |> Map.put(:discard_pile, [top, below])
       end)
 
       {:ok, view, _html} = live(conn, ~p"/games/take-discard-meld-game")
@@ -303,7 +294,10 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("take-discard-empty-game", 2, ["player-1", "player-2"])
 
-      put_discard_pile("take-discard-empty-game", [Card.new("pile-top", :seven, :hearts, 5)])
+      update_server_game(
+        "take-discard-empty-game",
+        &%{&1 | discard_pile: [build(:card, id: "pile-top", rank: :seven, suit: :hearts)]}
+      )
 
       {:ok, view, _html} = live(conn, ~p"/games/take-discard-empty-game")
 
@@ -319,18 +313,17 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("take-discard-invalid-game", 2, ["player-1", "player-2"])
 
-      top = Card.new("pile-top", :seven, :hearts, 5)
-      put_discard_pile("take-discard-invalid-game", [top])
+      top = build(:card, id: "pile-top", rank: :seven, suit: :hearts)
+      update_server_game("take-discard-invalid-game", &%{&1 | discard_pile: [top]})
 
-      prepare_player_hand("take-discard-invalid-game", "player-0", [
-        Card.new("k1", :king, :clubs, 10),
-        Card.new("q1", :queen, :diamonds, 10)
-      ])
+      king = build(:card, rank: :king, suit: :clubs)
+      queen = build(:card, rank: :queen, suit: :diamonds)
+      update_server_game("take-discard-invalid-game", &put_hand(&1, "player-0", [king, queen]))
 
       {:ok, view, _html} = live(conn, ~p"/games/take-discard-invalid-game")
 
-      view |> element("button[phx-value-card_id='k1']") |> render_click()
-      view |> element("button[phx-value-card_id='q1']") |> render_click()
+      view |> element("#hand-card-#{king.id}") |> render_click()
+      view |> element("#hand-card-#{queen.id}") |> render_click()
       view |> element("#take-discard") |> render_click()
 
       assert has_element?(view, "#table-message", "only take the discard pile")
@@ -345,12 +338,12 @@ defmodule TrancaWeb.GameLiveTest do
       setup_playing_game("invalid-meld-game", 2, ["player-1", "player-2"])
 
       invalid_cards = [
-        Card.new("invalid-1", :ace, :hearts, 20),
-        Card.new("invalid-2", :four, :diamonds, 5),
-        Card.new("invalid-3", :king, :spades, 10)
+        build(:card, rank: :ace, suit: :hearts),
+        build(:card, rank: :four, suit: :diamonds),
+        build(:card, rank: :king, suit: :spades)
       ]
 
-      prepare_player_hand("invalid-meld-game", "player-0", invalid_cards)
+      update_server_game("invalid-meld-game", &put_hand(&1, "player-0", invalid_cards))
       {:ok, _game} = Games.draw_from_deck("invalid-meld-game", "player-0")
 
       {:ok, view, _html} = live(conn, ~p"/games/invalid-meld-game")
@@ -374,12 +367,12 @@ defmodule TrancaWeb.GameLiveTest do
       setup_playing_game("king-set-game", 2, ["player-1", "player-2"])
 
       kings = [
-        Card.new("king-1", :king, :hearts, 10),
-        Card.new("king-2", :king, :diamonds, 10),
-        Card.new("king-3", :king, :spades, 10)
+        build(:card, id: "king-1", rank: :king, suit: :hearts),
+        build(:card, id: "king-2", rank: :king, suit: :diamonds),
+        build(:card, id: "king-3", rank: :king, suit: :spades)
       ]
 
-      prepare_player_hand("king-set-game", "player-0", kings)
+      update_server_game("king-set-game", &put_hand(&1, "player-0", kings))
       {:ok, _game} = Games.draw_from_deck("king-set-game", "player-0")
 
       {:ok, view, _html} = live(conn, ~p"/games/king-set-game")
@@ -402,10 +395,10 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("red-three-game", 2, ["player-1", "player-2"])
 
-      red_three = Card.new("red-three", :three, :diamonds, 5)
-      ace = Card.new("plain-ace", :ace, :spades, 15)
+      red_three = build(:card, id: "red-three", rank: :three, suit: :diamonds)
+      ace = build(:card, id: "plain-ace", rank: :ace, suit: :spades)
 
-      prepare_player_hand("red-three-game", "player-0", [red_three, ace])
+      update_server_game("red-three-game", &put_hand(&1, "player-0", [red_three, ace]))
       {:ok, _game} = Games.draw_from_deck("red-three-game", "player-0")
 
       {:ok, view, _html} = live(conn, ~p"/games/red-three-game")
@@ -450,37 +443,15 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("morto-pickup-game", 2, ["player-1", "player-2"])
 
-      last_card = Card.new("last-card", :four, :hearts, 5)
+      last_card = build(:card, rank: :four, suit: :hearts)
 
-      limpa =
-        Meld.new(
-          for {suit, i} <-
-                Enum.with_index([
-                  :hearts,
-                  :diamonds,
-                  :spades,
-                  :clubs,
-                  :hearts,
-                  :diamonds,
-                  :spades
-                ]) do
-            Card.new("limpa-#{i}", :four, suit, 5)
-          end
-        )
+      limpa = build(:canastra)
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("morto-pickup-game")
-
-      :sys.replace_state(pid, fn state ->
-        game = state.game
-
-        game =
-          game
-          |> put_in([Access.key(:teams), :a, Access.key(:melds)], [limpa])
-          |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
-          |> update_player_hand("player-0", [last_card])
-          |> Map.put(:drawn_this_turn, true)
-
-        %{state | game: game}
+      update_server_game("morto-pickup-game", fn game ->
+        game
+        |> put_melds(:a, [limpa])
+        |> put_hand("player-0", [last_card])
+        |> Map.put(:drawn_this_turn, true)
       end)
 
       {:ok, view, _html} = live(conn, ~p"/games/morto-pickup-game")
@@ -506,11 +477,7 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("morto-taken-game", 2, ["player-1", "player-2"])
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("morto-taken-game")
-
-      :sys.replace_state(pid, fn state ->
-        %{state | game: %{state.game | mortos: [], mortos_taken_by: [:a, :b]}}
-      end)
+      update_server_game("morto-taken-game", &%{&1 | mortos: [], mortos_taken_by: [:a, :b]})
 
       {:ok, view, _html} = live(conn, ~p"/games/morto-taken-game")
 
@@ -523,27 +490,21 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("joker-stays-game", 2, ["player-1", "player-2"])
 
-      joker = Card.new("joker", :joker, nil, 50)
-      natural = Card.new("natural", :four, :hearts, 5)
+      joker = build(:joker)
+      natural = build(:card, rank: :four, suit: :hearts)
 
       meld =
         Meld.new([
-          Card.new("four-1", :four, :diamonds, 5),
-          Card.new("four-2", :four, :spades, 5),
+          build(:card, id: "four-1", rank: :four, suit: :diamonds),
+          build(:card, id: "four-2", rank: :four, suit: :spades),
           joker
         ])
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("joker-stays-game")
-
-      :sys.replace_state(pid, fn state ->
-        game =
-          state.game
-          |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
-          |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
-          |> update_player_hand("player-0", [natural])
-          |> Map.put(:drawn_this_turn, true)
-
-        %{state | game: game}
+      update_server_game("joker-stays-game", fn game ->
+        game
+        |> put_melds(:a, [meld])
+        |> put_hand("player-0", [natural])
+        |> Map.put(:drawn_this_turn, true)
       end)
 
       {:ok, view, _html} = live(conn, ~p"/games/joker-stays-game")
@@ -568,13 +529,9 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("black-three-game", 2, ["player-1", "player-2"])
 
-      black_three = Card.new("black-three", :three, :spades, 5)
+      black_three = build(:card, rank: :three, suit: :spades)
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("black-three-game")
-
-      :sys.replace_state(pid, fn state ->
-        %{state | game: %{state.game | discard_pile: [black_three]}}
-      end)
+      update_server_game("black-three-game", &%{&1 | discard_pile: [black_three]})
 
       {:ok, view, _html} = live(conn, ~p"/games/black-three-game")
 
@@ -586,34 +543,11 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("round-end-game", 2, ["player-1", "player-2"])
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("round-end-game")
-
-      :sys.replace_state(pid, fn state ->
-        game = state.game
-
-        limpa =
-          Meld.new(
-            for {suit, i} <-
-                  Enum.with_index([
-                    :hearts,
-                    :diamonds,
-                    :spades,
-                    :clubs,
-                    :hearts,
-                    :diamonds,
-                    :spades
-                  ]) do
-              Card.new("limpa-#{i}", :four, suit, 5)
-            end
-          )
-
-        game =
-          game
-          |> put_in([Access.key(:teams), :a, Access.key(:melds)], [limpa])
-          |> update_player_hand("player-0", [])
-          |> update_player_hand("player-1", [])
-
-        %{state | game: game}
+      update_server_game("round-end-game", fn game ->
+        game
+        |> put_melds(:a, [build(:canastra)])
+        |> put_hand("player-0", [])
+        |> put_hand("player-1", [])
       end)
 
       {:ok, view, _html} = live(conn, ~p"/games/round-end-game")
@@ -632,19 +566,12 @@ defmodule TrancaWeb.GameLiveTest do
       setup_playing_game("game-over-game", 2, ["player-1", "player-2"])
       {:ok, _} = Games.save_round_result("game-over-game", 1, 1500, 800, "a")
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("game-over-game")
-
-      :sys.replace_state(pid, fn state ->
-        game = state.game
-
+      update_server_game("game-over-game", fn game ->
         %{
-          state
-          | game: %{
-              game
-              | status: :finished,
-                winner: :a,
-                teams: %{a: %{game.teams.a | score: 1500}, b: %{game.teams.b | score: 800}}
-            }
+          game
+          | status: :finished,
+            winner: :a,
+            teams: %{a: %{game.teams.a | score: 1500}, b: %{game.teams.b | score: 800}}
         }
       end)
 
@@ -661,12 +588,7 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("rematch-game", 2, ["player-1", "player-2"])
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("rematch-game")
-
-      :sys.replace_state(pid, fn state ->
-        game = state.game
-        %{state | game: %{game | status: :finished, winner: :a}}
-      end)
+      update_server_game("rematch-game", &%{&1 | status: :finished, winner: :a})
 
       {:ok, view, _html} = live(conn, ~p"/games/rematch-game")
 
@@ -697,11 +619,8 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("rejoin-game", 2, ["player-1", "player-2"])
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup("rejoin-game")
-
-      :sys.replace_state(pid, fn state ->
-        [player_0] = Enum.filter(state.game.players, &(&1.user_id == "player-2"))
-        %{state | game: %{state.game | players: [player_0]}}
+      update_server_game("rejoin-game", fn game ->
+        %{game | players: Enum.filter(game.players, &(&1.user_id == "player-2"))}
       end)
 
       {:ok, view, _html} = live(conn, ~p"/games/rejoin-game")
@@ -798,8 +717,8 @@ defmodule TrancaWeb.GameLiveTest do
     test "marks the hand as draggable and the drop targets on the player's turn", %{conn: conn} do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("drag-markup-game", 2, ["player-1", "player-2"])
-      put_team_melds("drag-markup-game", :a, [four_meld()])
-      put_team_melds("drag-markup-game", :b, [four_meld("b")])
+      update_server_game("drag-markup-game", &put_melds(&1, :a, [build(:meld)]))
+      update_server_game("drag-markup-game", &put_melds(&1, :b, [build(:meld)]))
 
       {:ok, view, _html} = live(conn, ~p"/games/drag-markup-game")
 
@@ -832,15 +751,14 @@ defmodule TrancaWeb.GameLiveTest do
       setup_playing_game("drop-new-meld-game", 2, ["player-1", "player-2"])
 
       aces = [
-        Card.new("ace-1", :ace, :hearts, 20),
-        Card.new("ace-2", :ace, :diamonds, 20),
-        Card.new("ace-3", :ace, :spades, 20)
+        build(:card, id: "ace-1", rank: :ace, suit: :hearts),
+        build(:card, id: "ace-2", rank: :ace, suit: :diamonds),
+        build(:card, id: "ace-3", rank: :ace, suit: :spades)
       ]
 
-      prepare_player_hand(
+      update_server_game(
         "drop-new-meld-game",
-        "player-0",
-        aces ++ [Card.new("k", :king, :clubs, 10)]
+        &put_hand(&1, "player-0", aces ++ [build(:card, id: "k", rank: :king, suit: :clubs)])
       )
 
       {:ok, _game} = Games.draw_from_deck("drop-new-meld-game", "player-0")
@@ -866,12 +784,12 @@ defmodule TrancaWeb.GameLiveTest do
       setup_playing_game("drop-bad-new-meld-game", 2, ["player-1", "player-2"])
 
       kings = [
-        Card.new("king-1", :king, :hearts, 10),
-        Card.new("king-2", :king, :diamonds, 10),
-        Card.new("king-3", :king, :spades, 10)
+        build(:card, id: "king-1", rank: :king, suit: :hearts),
+        build(:card, id: "king-2", rank: :king, suit: :diamonds),
+        build(:card, id: "king-3", rank: :king, suit: :spades)
       ]
 
-      prepare_player_hand("drop-bad-new-meld-game", "player-0", kings)
+      update_server_game("drop-bad-new-meld-game", &put_hand(&1, "player-0", kings))
       {:ok, _game} = Games.draw_from_deck("drop-bad-new-meld-game", "player-0")
 
       {:ok, view, _html} = live(conn, ~p"/games/drop-bad-new-meld-game")
@@ -892,10 +810,10 @@ defmodule TrancaWeb.GameLiveTest do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("drop-red-three-game", 2, ["player-1", "player-2"])
 
-      red_three = Card.new("red-three", :three, :hearts, 5)
-      ace = Card.new("plain-ace", :ace, :spades, 15)
+      red_three = build(:card, id: "red-three", rank: :three, suit: :hearts)
+      ace = build(:card, id: "plain-ace", rank: :ace, suit: :spades)
 
-      prepare_player_hand("drop-red-three-game", "player-0", [red_three, ace])
+      update_server_game("drop-red-three-game", &put_hand(&1, "player-0", [red_three, ace]))
       {:ok, _game} = Games.draw_from_deck("drop-red-three-game", "player-0")
 
       {:ok, view, _html} = live(conn, ~p"/games/drop-red-three-game")
@@ -919,8 +837,8 @@ defmodule TrancaWeb.GameLiveTest do
     test "dropping a red 3 before drawing asks the player to draw first", %{conn: conn} do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("drop-red-three-no-draw-game", 2, ["player-1", "player-2"])
-      red_three = Card.new("red-three", :three, :diamonds, 5)
-      prepare_player_hand("drop-red-three-no-draw-game", "player-0", [red_three])
+      red_three = build(:card, id: "red-three", rank: :three, suit: :diamonds)
+      update_server_game("drop-red-three-no-draw-game", &put_hand(&1, "player-0", [red_three]))
 
       {:ok, view, _html} = live(conn, ~p"/games/drop-red-three-no-draw-game")
 
@@ -937,7 +855,7 @@ defmodule TrancaWeb.GameLiveTest do
     } do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("drop-many-game", 2, ["player-1", "player-2"])
-      put_team_melds("drop-many-game", :a, [four_meld()])
+      update_server_game("drop-many-game", &put_melds(&1, :a, [build(:meld)]))
       {:ok, game} = Games.draw_from_deck("drop-many-game", "player-0")
       [c1, c2 | _] = Enum.at(game.players, 0).hand
 
@@ -986,9 +904,14 @@ defmodule TrancaWeb.GameLiveTest do
     test "dropping a card on a team meld adds it to that meld", %{conn: conn} do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("drop-meld-game", 2, ["player-1", "player-2"])
-      extra = Card.new("four-4", :four, :clubs, 5)
-      put_team_melds("drop-meld-game", :a, [four_meld()])
-      prepare_player_hand("drop-meld-game", "player-0", [extra, Card.new("k", :king, :clubs, 10)])
+      extra = build(:card, id: "four-4", rank: :four, suit: :clubs)
+      update_server_game("drop-meld-game", &put_melds(&1, :a, [build(:meld)]))
+
+      update_server_game(
+        "drop-meld-game",
+        &put_hand(&1, "player-0", [extra, build(:card, id: "k", rank: :king, suit: :clubs)])
+      )
+
       {:ok, _game} = Games.draw_from_deck("drop-meld-game", "player-0")
 
       {:ok, view, _html} = live(conn, ~p"/games/drop-meld-game")
@@ -1010,9 +933,9 @@ defmodule TrancaWeb.GameLiveTest do
     test "dropping a card that doesn't fit the meld shows the button-flow error", %{conn: conn} do
       conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
       setup_playing_game("drop-bad-meld-game", 2, ["player-1", "player-2"])
-      wrong = Card.new("nine", :nine, :hearts, 10)
-      put_team_melds("drop-bad-meld-game", :a, [four_meld()])
-      prepare_player_hand("drop-bad-meld-game", "player-0", [wrong])
+      wrong = build(:card, rank: :nine, suit: :hearts)
+      update_server_game("drop-bad-meld-game", &put_melds(&1, :a, [build(:meld)]))
+      update_server_game("drop-bad-meld-game", &put_hand(&1, "player-0", [wrong]))
       {:ok, _game} = Games.draw_from_deck("drop-bad-meld-game", "player-0")
 
       {:ok, view, _html} = live(conn, ~p"/games/drop-bad-meld-game")
@@ -1100,54 +1023,5 @@ defmodule TrancaWeb.GameLiveTest do
     setup_waiting_game(game_id, player_count, user_ids)
     {:ok, %{status: :playing} = game} = Games.get_game(game_id)
     {:ok, game}
-  end
-
-  defp put_discard_pile(game_id, pile) do
-    {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
-
-    :sys.replace_state(pid, fn state ->
-      %{state | game: %{state.game | discard_pile: pile}}
-    end)
-  end
-
-  defp put_team_melds(game_id, team, melds) do
-    {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
-
-    :sys.replace_state(pid, fn state ->
-      teams =
-        Map.update!(state.game.teams, team, &%{&1 | melds: melds, first_meld_done: true})
-
-      %{state | game: %{state.game | teams: teams}}
-    end)
-  end
-
-  defp four_meld(prefix \\ "a") do
-    Meld.new([
-      Card.new("#{prefix}-four-1", :four, :hearts, 5),
-      Card.new("#{prefix}-four-2", :four, :diamonds, 5),
-      Card.new("#{prefix}-four-3", :four, :spades, 5)
-    ])
-  end
-
-  defp prepare_player_hand(game_id, player_id, hand) do
-    {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
-
-    :sys.replace_state(pid, fn state ->
-      game = update_player_hand(state.game, player_id, hand)
-      %{state | game: game}
-    end)
-  end
-
-  defp update_player_hand(game, player_id, hand) do
-    players =
-      Enum.map(game.players, fn player ->
-        if player.id == player_id do
-          %{player | hand: hand}
-        else
-          player
-        end
-      end)
-
-    %{game | players: players}
   end
 end

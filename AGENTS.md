@@ -15,6 +15,8 @@ This is a web application written using the Phoenix web framework.
   - `"game:#{game_id}"` for game-state updates and rematch redirects.
 - LiveView tests that interact with game servers use `async: false` to avoid SQLite concurrency issues.
 - Always use unique game IDs in tests; game servers persist across tests and reuse can cause `{:already_started, pid}` errors.
+- Build test data with the ExMachina factories in `Tranca.Factory` (`build(:card, rank: :seven, suit: :hearts)`, `build(:joker)`, `build(:meld, cards: ...)`, `build(:canastra, type: :suja)`, `build(:started_game, player_count: 4)`), not `Card.new/4`. Cards get a unique id and their real deck value; pass `id:` only when a test refers to the card by id.
+- Put a game into a known state with `Tranca.GameHelpers`: `put_hand/3`, `put_melds/3`, and `update_server_game/2` for a running game server (instead of hand-written `:sys.replace_state` calls).
 
 ### Phoenix v1.8 guidelines
 
