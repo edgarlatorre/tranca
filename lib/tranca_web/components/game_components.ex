@@ -435,6 +435,9 @@ defmodule TrancaWeb.GameComponents do
   `morto_counts` holds the card count of each morto pile still on the
   table, and `mortos_taken_by` the teams that took one.
 
+  Pile sizes are not shown, as at a real table: the counts only decide
+  whether a pile is drawn or empty and how deep its stacked shadow looks.
+
   Clicking the deck triggers the draw event; clicking the discard pile
   triggers the take event (taking the whole pile by melding its top card
   with the selected hand cards). The discard pile looks disabled when
@@ -456,7 +459,7 @@ defmodule TrancaWeb.GameComponents do
         id="draw-deck"
         type="button"
         phx-click={@on_draw_deck}
-        aria-label={"Draw from the deck (#{@deck_count} cards left)"}
+        aria-label="Draw from the deck"
         class="group flex flex-col items-center gap-1.5 focus:outline-hidden"
       >
         <%= if @deck_count > 0 do %>
@@ -468,7 +471,7 @@ defmodule TrancaWeb.GameComponents do
         <% else %>
           <.empty_slot />
         <% end %>
-        <.pile_label label="Deck" count={@deck_count} />
+        <.pile_label label="Deck" />
       </button>
 
       <button
@@ -477,7 +480,7 @@ defmodule TrancaWeb.GameComponents do
         data-drop="discard"
         phx-click={@on_take_discard}
         disabled={@discard_disabled}
-        aria-label={"Take the discard pile (#{@discard_count} cards)"}
+        aria-label="Take the discard pile"
         class={[
           "group flex flex-col items-center gap-1.5 focus:outline-hidden",
           @discard_disabled && "cursor-not-allowed"
@@ -501,7 +504,7 @@ defmodule TrancaWeb.GameComponents do
         <% else %>
           <.empty_slot />
         <% end %>
-        <.pile_label label="Discard" count={@discard_count} />
+        <.pile_label label="Discard" />
       </button>
 
       <%!-- Side padding leaves room for the crossed pile, which is wider than a card --%>
@@ -524,37 +527,33 @@ defmodule TrancaWeb.GameComponents do
             <% end %>
           </div>
         <% end %>
-        <span class="flex flex-col items-center gap-1 leading-tight">
-          <span class="text-[0.7rem] sm:text-xs font-medium uppercase tracking-wider text-white/70">
-            Morto
+        <.pile_label label="Morto" />
+        <%= if @mortos_taken_by != [] do %>
+          <span class="flex flex-col items-center gap-1">
+            <%= for team <- @mortos_taken_by do %>
+              <span
+                id={"morto-taken-#{team}"}
+                class="rounded-full bg-sky-400/90 px-2 py-0.5 text-[0.7rem] font-semibold text-sky-950"
+              >
+                Taken · Team {String.upcase(to_string(team))}
+              </span>
+            <% end %>
           </span>
-          <span class="text-sm sm:text-base font-bold tabular-nums text-white">
-            {morto_piles_label(length(@morto_counts))}
-          </span>
-          <%= for team <- @mortos_taken_by do %>
-            <span
-              id={"morto-taken-#{team}"}
-              class="rounded-full bg-sky-400/90 px-2 py-0.5 text-[0.7rem] font-semibold text-sky-950"
-            >
-              Taken · Team {String.upcase(to_string(team))}
-            </span>
-          <% end %>
-        </span>
+        <% end %>
       </div>
     </div>
     """
   end
 
   attr :label, :string, required: true
-  attr :count, :integer, required: true
 
+  # The pile's name under it. Pile sizes are deliberately not shown, as at
+  # a real table; the stacked-card shadow (pile_depth_class/1) only hints
+  # at them.
   defp pile_label(assigns) do
     ~H"""
-    <span class="flex flex-col items-center leading-tight">
-      <span class="text-[0.7rem] sm:text-xs font-medium uppercase tracking-wider text-white/70">
-        {@label}
-      </span>
-      <span class="text-sm sm:text-base font-bold tabular-nums text-white">{@count}</span>
+    <span class="text-[0.7rem] sm:text-xs font-medium uppercase tracking-wider text-white/70">
+      {@label}
     </span>
     """
   end
@@ -571,9 +570,6 @@ defmodule TrancaWeb.GameComponents do
     </div>
     """
   end
-
-  defp morto_piles_label(1), do: "1 pile"
-  defp morto_piles_label(count), do: "#{count} piles"
 
   # Stacked-card shadow that hints at how many cards are in a pile.
   defp pile_depth_class(count) when count > 10, do: "pile-deep"
@@ -707,8 +703,8 @@ defmodule TrancaWeb.GameComponents do
 
   @doc """
   Renders a player's seat at the table: their seat number and team, their
-  hand as face-down cards with a count, and a highlight when it is their
-  turn.
+  hand as a small fan of face-down cards (at most 6, with no card count,
+  as at a real table), and a highlight when it is their turn.
 
   `position` is where the seat sits relative to the viewer: `:top`,
   `:left`, `:right` or `:bottom`.
@@ -731,15 +727,10 @@ defmodule TrancaWeb.GameComponents do
     >
       <.seat_badge seat={@player.seat} team={@player.team} current_turn={@current_turn} />
 
-      <div class="flex items-center gap-1.5">
-        <div class="flex pl-3.5 sm:pl-4" aria-hidden="true">
-          <%= for _ <- 1..@fan_count//1 do %>
-            <.card_back size={:xs} class="-ml-3.5 sm:-ml-4" />
-          <% end %>
-        </div>
-        <span class="text-[0.7rem] sm:text-xs tabular-nums text-white/80">
-          {length(@player.hand)}
-        </span>
+      <div id={"seat-#{@player.seat}-hand"} class="flex pl-3.5 sm:pl-4" aria-hidden="true">
+        <%= for _ <- 1..@fan_count//1 do %>
+          <.card_back size={:xs} class="-ml-3.5 sm:-ml-4" />
+        <% end %>
       </div>
     </div>
     """
