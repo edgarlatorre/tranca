@@ -703,8 +703,8 @@ defmodule TrancaWeb.GameComponents do
 
   @doc """
   Renders a player's seat at the table: their seat number and team, their
-  hand as face-down cards with a count, and a highlight when it is their
-  turn.
+  hand as a small fan of face-down cards (at most 6, with no card count,
+  as at a real table), and a highlight when it is their turn.
 
   `position` is where the seat sits relative to the viewer: `:top`,
   `:left`, `:right` or `:bottom`.
@@ -727,15 +727,10 @@ defmodule TrancaWeb.GameComponents do
     >
       <.seat_badge seat={@player.seat} team={@player.team} current_turn={@current_turn} />
 
-      <div class="flex items-center gap-1.5">
-        <div class="flex pl-3.5 sm:pl-4" aria-hidden="true">
-          <%= for _ <- 1..@fan_count//1 do %>
-            <.card_back size={:xs} class="-ml-3.5 sm:-ml-4" />
-          <% end %>
-        </div>
-        <span class="text-[0.7rem] sm:text-xs tabular-nums text-white/80">
-          {length(@player.hand)}
-        </span>
+      <div id={"seat-#{@player.seat}-hand"} class="flex pl-3.5 sm:pl-4" aria-hidden="true">
+        <%= for _ <- 1..@fan_count//1 do %>
+          <.card_back size={:xs} class="-ml-3.5 sm:-ml-4" />
+        <% end %>
       </div>
     </div>
     """

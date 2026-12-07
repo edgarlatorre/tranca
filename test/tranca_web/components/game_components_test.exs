@@ -113,4 +113,29 @@ defmodule TrancaWeb.GameComponentsTest do
       assert text(doc, "#morto-taken-b") =~ "Team B"
     end
   end
+
+  describe "table_seat/1" do
+    defp render_seat(hand) do
+      player = %Tranca.Game.Player{id: "player-1", seat: 1, team: :b, hand: hand}
+
+      html = render_component(&GameComponents.table_seat/1, player: player, position: :top)
+      LazyHTML.from_fragment(html)
+    end
+
+    test "shows the hand as a capped fan of card backs without a card count" do
+      doc = render_seat(build_list(11, :card))
+
+      assert count(doc, "#seat-1-hand .card-back") == 6
+      assert String.trim(text(doc, "#seat-1-hand")) == ""
+      refute text(doc, "#seat-1") =~ "11"
+      assert text(doc, "#seat-1") =~ "Seat 2"
+    end
+
+    test "shows one card back per card in a small hand" do
+      doc = render_seat(build_list(2, :card))
+
+      assert count(doc, "#seat-1-hand .card-back") == 2
+      assert String.trim(text(doc, "#seat-1-hand")) == ""
+    end
+  end
 end
