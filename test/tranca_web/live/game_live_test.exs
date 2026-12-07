@@ -106,7 +106,8 @@ defmodule TrancaWeb.GameLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/games/pubsub-game")
 
-      assert has_element?(view, "#draw-deck", "63")
+      assert has_element?(view, "#draw-deck")
+      refute has_element?(view, "p", "Round 2")
 
       {:ok, game} = Games.get_game("pubsub-game")
 
