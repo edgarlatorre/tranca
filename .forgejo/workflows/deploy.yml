@@ -1,0 +1,104 @@
+# Continuous deployment to tranca.club (the k3s cluster at home).
+#
+# GitHub Actions (.github/workflows/ci.yml) stays the full CI. This
+# workflow runs on the home Forgejo, because the image registry
+# (rg.latorre.live) and the media-server repo that Flux watches are only
+# reachable from the tailnet. On every push to main: run the tests, build
+# the production image, push it with an immutable tag (this commit's SHA)
+# and point media-server's k8s/apps/tranca/app.yaml at it. Flux rolls it
+# out within a minute. Rollback = revert the bump commit in media-server.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: docker
+    # The same Elixir/OTP as the Dockerfile's builder. No Node in this
+    # image, so the steps use plain git instead of actions/checkout.
+    container:
+      image: docker.io/hexpm/elixir:1.20.5-erlang-29.1.2-debian-trixie-20261123-slim
+    env:
+      MIX_ENV: test
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ forgejo.token }} # per-run token, read access to this repo
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends git build-essential ca-certificates >/dev/null
+          git init -q .
+          git fetch -q --depth 1 "https://ci:${TOKEN}@git.latorre.live/${{ forgejo.repository }}.git" "${{ forgejo.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Test
+        run: |
+          mix local.hex --force && mix local.rebar --force
+          mix deps.get
+          mix compile --warnings-as-errors
+          mix test
+
+  deploy:
+    name: Build & deploy
+    needs: [test]
+    runs-on: docker
+    # Docker CLI + buildx. The daemon is the runner pod's dind sidecar,
+    # reached through DOCKER_HOST (set in the runner's config).
+    container:
+      image: docker.io/library/docker:28-cli
+    env:
+      REGISTRY: rg.latorre.live
+      # Forgejo's SSH host key: public, pinned so a man-in-the-middle can't
+      # pose as the git server.
+      KNOWN_HOSTS: "[git.latorre.live]:222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJHiY851ivNGfGhwJXymjEIE3H4j017lRYO9bRDYQfIv"
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ forgejo.token }}
+        run: |
+          apk add --no-cache git openssh-client
+          git init -q .
+          git fetch -q --depth 1 "https://ci:${TOKEN}@git.latorre.live/${{ forgejo.repository }}.git" "${{ forgejo.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Build and push the image
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          TAG=$(echo "${{ forgejo.sha }}" | cut -c1-12)
+          echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+          docker build -t "$REGISTRY/tranca:$TAG" .
+          docker push "$REGISTRY/tranca:$TAG"
+          docker logout "$REGISTRY"
+
+      - name: Bump the image tag in media-server
+        env:
+          # Write-access deploy key of the media-server repo (that repo only).
+          # Base64 of the key file on one line (base64 -w0 key).
+          DEPLOY_KEY: ${{ secrets.MEDIA_SERVER_DEPLOY_KEY }}
+        run: |
+          TAG=$(echo "${{ forgejo.sha }}" | cut -c1-12)
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "Secret MEDIA_SERVER_DEPLOY_KEY is empty or not visible to this repo" >&2
+            exit 1
+          fi
+          printf '%s' "$DEPLOY_KEY" | tr -d ' \r\n' | base64 -d > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          ssh-keygen -lf ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          git clone -q --depth 1 ssh://git@git.latorre.live:222/edgar/media-server.git /tmp/media-server
+          cd /tmp/media-server
+          sed -i "s|\($REGISTRY/tranca:\).*|\1$TAG|" k8s/apps/tranca/app.yaml
+          if git diff --quiet; then echo "Already at $TAG"; exit 0; fi
+          git -c user.name="Forgejo Actions" -c user.email="actions@git.latorre.live" \
+            commit -qam "Deploy tranca $TAG"
+          # Someone may have pushed to media-server meanwhile: rebase, retry.
+          for i in 1 2 3; do git push -q && exit 0; git pull -q --rebase; done
+          exit 1

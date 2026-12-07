@@ -53,6 +53,11 @@ if config_env() == :prod do
 
   config :tranca, TrancaWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
+    # The LiveView socket accepts pages served from these hosts only.
+    # Defaults to PHX_HOST alone, which would reject www.
+    check_origin:
+      System.get_env("PHX_CHECK_ORIGIN", "//#{host}")
+      |> String.split(",", trim: true),
     http: [
       # Enable IPv6 and bind on all interfaces.
       # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.

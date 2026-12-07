@@ -2,6 +2,7 @@ defmodule TrancaWeb.UserLive.Registration do
   use TrancaWeb, :live_view
 
   alias Tranca.Accounts
+  alias Tranca.Accounts.EmailThrottle
   alias Tranca.Accounts.User
 
   @impl true
@@ -51,11 +52,36 @@ defmodule TrancaWeb.UserLive.Registration do
   def mount(_params, _session, socket) do
     changeset = Accounts.change_user_email(%User{}, %{}, validate_unique: false)
 
-    {:ok, assign_form(socket, changeset), temporary_assigns: [form: nil]}
+    socket =
+      socket
+      |> assign(:client_ip, TrancaWeb.ClientIP.from_socket(socket))
+      |> assign_form(changeset)
+
+    {:ok, socket, temporary_assigns: [form: nil]}
   end
 
   @impl true
   def handle_event("save", %{"user" => user_params}, socket) do
+    case EmailThrottle.allow(socket.assigns.client_ip, user_params["email"]) do
+      :ok ->
+        register(socket, user_params)
+
+      {:error, retry_after} ->
+        changeset = Accounts.change_user_email(%User{}, user_params, validate_unique: false)
+
+        {:noreply,
+         socket
+         |> put_flash(:error, EmailThrottle.message(retry_after))
+         |> assign_form(changeset)}
+    end
+  end
+
+  def handle_event("validate", %{"user" => user_params}, socket) do
+    changeset = Accounts.change_user_email(%User{}, user_params, validate_unique: false)
+    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
+  end
+
+  defp register(socket, user_params) do
     case Accounts.register_user(user_params) do
       {:ok, user} ->
         {:ok, _} =
@@ -75,11 +101,6 @@ defmodule TrancaWeb.UserLive.Registration do
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, assign_form(socket, changeset)}
     end
-  end
-
-  def handle_event("validate", %{"user" => user_params}, socket) do
-    changeset = Accounts.change_user_email(%User{}, user_params, validate_unique: false)
-    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
   end
 
   defp assign_form(socket, %Ecto.Changeset{} = changeset) do

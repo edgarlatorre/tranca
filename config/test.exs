@@ -23,6 +23,9 @@ config :tranca, TrancaWeb.Endpoint,
 # In test we don't send emails
 config :tranca, Tranca.Mailer, adapter: Swoosh.Adapters.Test
 
+# Many tests request emails from 127.0.0.1; the limits are tested on their own
+config :tranca, Tranca.Accounts.EmailThrottle, enabled: false
+
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false
 

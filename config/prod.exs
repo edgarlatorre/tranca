@@ -8,16 +8,21 @@ import Config
 config :tranca, TrancaWeb.Endpoint, cache_static_manifest: "priv/static/cache_manifest.json"
 
 # Force using SSL in production. This also sets the "strict-security-transport" header,
-# known as HSTS. If you have a health check endpoint, you may want to exclude it below.
+# known as HSTS. Cloudflare terminates TLS and sends X-Forwarded-Proto: https.
+# /health is excluded: the Kubernetes probes use plain HTTP.
 # Note `:force_ssl` is required to be set at compile-time.
 config :tranca, TrancaWeb.Endpoint,
   force_ssl: [
     rewrite_on: [:x_forwarded_proto],
     exclude: [
-      # paths: ["/health"],
+      paths: ["/health"],
       hosts: ["localhost", "127.0.0.1"]
     ]
   ]
+
+# In production the only way in is Cloudflare's tunnel, whose edge appends
+# the visitor's address to X-Forwarded-For (see TrancaWeb.ClientIP).
+config :tranca, TrancaWeb.ClientIP, trust_x_forwarded_for: true
 
 # Configure Swoosh API Client
 config :swoosh, api_client: Swoosh.ApiClient.Req

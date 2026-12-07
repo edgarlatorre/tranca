@@ -15,6 +15,7 @@ defmodule Tranca.Application do
       {DNSCluster, query: Application.get_env(:tranca, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Tranca.PubSub},
       {Registry, keys: :unique, name: Tranca.Games.Registry},
+      Tranca.RateLimiter,
       Tranca.Games.Supervisor,
       # Start a worker by calling: Tranca.Worker.start_link(arg)
       # {Tranca.Worker, arg},

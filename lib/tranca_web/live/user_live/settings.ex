@@ -4,6 +4,7 @@ defmodule TrancaWeb.UserLive.Settings do
   on_mount {TrancaWeb.UserAuth, :require_sudo_mode}
 
   alias Tranca.Accounts
+  alias Tranca.Accounts.EmailThrottle
 
   @impl true
   def render(assigns) do
@@ -94,6 +95,7 @@ defmodule TrancaWeb.UserLive.Settings do
       |> assign(:email_form, to_form(email_changeset))
       |> assign(:password_form, to_form(password_changeset))
       |> assign(:trigger_submit, false)
+      |> assign(:client_ip, TrancaWeb.ClientIP.from_socket(socket))
 
     {:ok, socket}
   end
@@ -118,14 +120,22 @@ defmodule TrancaWeb.UserLive.Settings do
 
     case Accounts.change_user_email(user, user_params) do
       %{valid?: true} = changeset ->
-        Accounts.deliver_user_update_email_instructions(
-          Ecto.Changeset.apply_action!(changeset, :insert),
-          user.email,
-          &url(~p"/users/settings/confirm-email/#{&1}")
-        )
+        new_user = Ecto.Changeset.apply_action!(changeset, :insert)
 
-        info = "A link to confirm your email change has been sent to the new address."
-        {:noreply, socket |> put_flash(:info, info)}
+        case EmailThrottle.allow(socket.assigns.client_ip, new_user.email) do
+          :ok ->
+            Accounts.deliver_user_update_email_instructions(
+              new_user,
+              user.email,
+              &url(~p"/users/settings/confirm-email/#{&1}")
+            )
+
+            info = "A link to confirm your email change has been sent to the new address."
+            {:noreply, socket |> put_flash(:info, info)}
+
+          {:error, retry_after} ->
+            {:noreply, put_flash(socket, :error, EmailThrottle.message(retry_after))}
+        end
 
       changeset ->
         {:noreply, assign(socket, :email_form, to_form(changeset, action: :insert))}

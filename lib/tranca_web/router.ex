@@ -21,6 +21,11 @@ defmodule TrancaWeb.Router do
     plug :accepts, ["json"]
   end
 
+  # Kubernetes probes. No pipeline: no session, no CSRF, any Accept header.
+  scope "/", TrancaWeb do
+    get "/health", HealthController, :show, log: false
+  end
+
   scope "/", TrancaWeb do
     pipe_through :browser
 

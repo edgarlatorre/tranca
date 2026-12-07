@@ -2,6 +2,7 @@ defmodule TrancaWeb.UserLive.Login do
   use TrancaWeb, :live_view
 
   alias Tranca.Accounts
+  alias Tranca.Accounts.EmailThrottle
 
   @impl true
   def render(assigns) do
@@ -103,7 +104,12 @@ defmodule TrancaWeb.UserLive.Login do
 
     form = to_form(%{"email" => email}, as: "user")
 
-    {:ok, assign(socket, form: form, trigger_submit: false)}
+    {:ok,
+     assign(socket,
+       form: form,
+       trigger_submit: false,
+       client_ip: TrancaWeb.ClientIP.from_socket(socket)
+     )}
   end
 
   @impl true
@@ -112,20 +118,28 @@ defmodule TrancaWeb.UserLive.Login do
   end
 
   def handle_event("submit_magic", %{"user" => %{"email" => email}}, socket) do
-    if user = Accounts.get_user_by_email(email) do
-      Accounts.deliver_login_instructions(
-        user,
-        &url(~p"/users/log-in/#{&1}")
-      )
+    # Checked (and counted) whether or not the account exists, so the
+    # answer doesn't reveal which addresses are registered.
+    case EmailThrottle.allow(socket.assigns.client_ip, email) do
+      :ok ->
+        if user = Accounts.get_user_by_email(email) do
+          Accounts.deliver_login_instructions(
+            user,
+            &url(~p"/users/log-in/#{&1}")
+          )
+        end
+
+        info =
+          "If your email is in our system, you will receive instructions for logging in shortly."
+
+        {:noreply,
+         socket
+         |> put_flash(:info, info)
+         |> push_navigate(to: ~p"/users/log-in")}
+
+      {:error, retry_after} ->
+        {:noreply, put_flash(socket, :error, EmailThrottle.message(retry_after))}
     end
-
-    info =
-      "If your email is in our system, you will receive instructions for logging in shortly."
-
-    {:noreply,
-     socket
-     |> put_flash(:info, info)
-     |> push_navigate(to: ~p"/users/log-in")}
   end
 
   defp local_mail_adapter? do
