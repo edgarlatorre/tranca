@@ -2,7 +2,9 @@ defmodule Tranca.GamesTest do
   @moduledoc false
   use ExUnit.Case, async: true
 
-  alias Tranca.Game.Card
+  import Tranca.Factory
+  import Tranca.GameHelpers
+
   alias Tranca.Games
 
   describe "new_game/2" do
@@ -90,18 +92,17 @@ defmodule Tranca.GamesTest do
       game = start_game_with_players(game_id)
       current_player = Enum.at(game.players, game.turn)
 
-      top = Card.new("top", :seven, :hearts, 5)
-      below = Card.new("below", :king, :clubs, 10)
-      h5 = Card.new("h5", :five, :hearts, 5)
-      h6 = Card.new("h6", :six, :hearts, 5)
+      top = build(:card, rank: :seven, suit: :hearts)
+      below = build(:card, rank: :king, suit: :clubs)
+      h5 = build(:card, id: "h5", rank: :five, suit: :hearts)
+      h6 = build(:card, id: "h6", rank: :six, suit: :hearts)
 
       game =
         game
-        |> update_player_hand(current_player.id, [h5, h6])
+        |> put_hand(current_player.id, [h5, h6])
         |> Map.put(:discard_pile, [top, below])
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
-      :sys.replace_state(pid, fn state -> %{state | game: game} end)
+      update_server_game(game_id, fn _game -> game end)
 
       assert {:ok, game} =
                Games.take_discard_pile(game_id, current_player.id, {:new_meld, ["h5", "h6"]})
@@ -118,19 +119,18 @@ defmodule Tranca.GamesTest do
       [_c1, _c2, _c3, c4 | rest] = current_player.hand
 
       matching_cards = [
-        Card.new("meld-1", :ace, :hearts, 20),
-        Card.new("meld-2", :ace, :diamonds, 20),
-        Card.new("meld-3", :ace, :spades, 20),
-        Card.new("meld-4", :ace, :clubs, 20)
+        build(:card, rank: :ace, suit: :hearts),
+        build(:card, rank: :ace, suit: :diamonds),
+        build(:card, rank: :ace, suit: :spades),
+        build(:card, rank: :ace, suit: :clubs)
       ]
 
       game =
         game
-        |> update_player_hand(current_player.id, matching_cards ++ [c4 | rest])
+        |> put_hand(current_player.id, matching_cards ++ [c4 | rest])
         |> Map.put(:drawn_this_turn, true)
 
-      {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
-      :sys.replace_state(pid, fn state -> %{state | game: game} end)
+      update_server_game(game_id, fn _game -> game end)
 
       meld_ids = Enum.map(matching_cards, & &1.id)
       assert {:ok, game} = Games.meld(game_id, current_player.id, meld_ids)
@@ -143,11 +143,7 @@ defmodule Tranca.GamesTest do
       assert {:ok, game} = Games.start(game_id, 42)
 
       [player_0, player_1] = Enum.sort_by(game.players, & &1.seat)
-      {:ok, pid} = Tranca.Games.Supervisor.lookup(game_id)
-
-      :sys.replace_state(pid, fn state ->
-        %{state | game: %{state.game | players: [player_0]}}
-      end)
+      update_server_game(game_id, &%{&1 | players: [player_0]})
 
       assert {:ok, game} =
                Games.rejoin_player(game_id, player_1.user_id, player_1.seat, player_1.team)
@@ -210,18 +206,5 @@ defmodule Tranca.GamesTest do
     {:ok, _game} = Games.add_player(game_id, "user-2", 1, :b)
     {:ok, game} = Games.start(game_id, 42)
     game
-  end
-
-  defp update_player_hand(game, player_id, hand) do
-    players =
-      Enum.map(game.players, fn player ->
-        if player.id == player_id do
-          %{player | hand: hand}
-        else
-          player
-        end
-      end)
-
-    %{game | players: players}
   end
 end

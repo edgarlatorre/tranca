@@ -3,8 +3,8 @@ defmodule TrancaWeb.GameComponentsTest do
   use ExUnit.Case, async: true
 
   import Phoenix.LiveViewTest
+  import Tranca.Factory
 
-  alias Tranca.Game.Card
   alias TrancaWeb.GameComponents
 
   @base %{
@@ -41,7 +41,7 @@ defmodule TrancaWeb.GameComponentsTest do
 
     test "shows the top discard card face up" do
       doc =
-        render_table(%{discard_top: Card.new("q", :queen, :hearts, 10), discard_count: 3})
+        render_table(%{discard_top: build(:card, rank: :queen, suit: :hearts), discard_count: 3})
 
       assert count(doc, "#take-discard[phx-click='take_discard'] #discard-top") == 1
       assert text(doc, "#discard-top") =~ "Q"
@@ -59,7 +59,7 @@ defmodule TrancaWeb.GameComponentsTest do
     test "disables a blocked discard pile" do
       doc =
         render_table(%{
-          discard_top: Card.new("b3", :three, :spades, 5),
+          discard_top: build(:card, rank: :three, suit: :spades),
           discard_count: 1,
           discard_disabled: true
         })

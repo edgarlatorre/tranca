@@ -78,6 +78,13 @@ defmodule Tranca.Game.Card do
   end
 
   @doc """
+  Returns the point value a card of the given rank has in the deck.
+  """
+  @spec default_value(rank()) :: integer()
+  def default_value(:joker), do: 50
+  def default_value(rank), do: Keyword.fetch!(@ranks, rank)
+
+  @doc """
   Creates a new card.
   """
   @spec new(String.t(), rank(), suit() | nil, integer()) :: t()

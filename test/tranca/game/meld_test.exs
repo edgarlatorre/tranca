@@ -2,16 +2,17 @@ defmodule Tranca.Game.MeldTest do
   @moduledoc false
   use ExUnit.Case, async: true
 
-  alias Tranca.Game.Card
+  import Tranca.Factory
+
   alias Tranca.Game.Meld
 
   describe "valid?/1" do
     test "returns true for three natural cards of the same rank" do
       meld =
         Meld.new([
-          Card.new("1", :four, :hearts, 5),
-          Card.new("2", :four, :diamonds, 5),
-          Card.new("3", :four, :spades, 5)
+          build(:card, id: "1", rank: :four, suit: :hearts),
+          build(:card, id: "2", rank: :four, suit: :diamonds),
+          build(:card, id: "3", rank: :four, suit: :spades)
         ])
 
       assert Meld.valid?(meld)
@@ -20,9 +21,9 @@ defmodule Tranca.Game.MeldTest do
     test "returns true for a meld with wildcards" do
       meld =
         Meld.new([
-          Card.new("1", :four, :hearts, 5),
-          Card.new("2", :four, :diamonds, 5),
-          Card.new("3", :two, :spades, 20)
+          build(:card, id: "1", rank: :four, suit: :hearts),
+          build(:card, id: "2", rank: :four, suit: :diamonds),
+          build(:card, id: "3", rank: :two, suit: :spades)
         ])
 
       assert Meld.valid?(meld)
@@ -31,8 +32,8 @@ defmodule Tranca.Game.MeldTest do
     test "returns false for fewer than three cards" do
       meld =
         Meld.new([
-          Card.new("1", :four, :hearts, 5),
-          Card.new("2", :four, :diamonds, 5)
+          build(:card, id: "1", rank: :four, suit: :hearts),
+          build(:card, id: "2", rank: :four, suit: :diamonds)
         ])
 
       refute Meld.valid?(meld)
@@ -41,9 +42,9 @@ defmodule Tranca.Game.MeldTest do
     test "returns false for mixed ranks" do
       meld =
         Meld.new([
-          Card.new("1", :four, :hearts, 5),
-          Card.new("2", :four, :diamonds, 5),
-          Card.new("3", :eight, :spades, 5)
+          build(:card, id: "1", rank: :four, suit: :hearts),
+          build(:card, id: "2", rank: :four, suit: :diamonds),
+          build(:card, id: "3", rank: :eight, suit: :spades)
         ])
 
       refute Meld.valid?(meld)
@@ -52,9 +53,9 @@ defmodule Tranca.Game.MeldTest do
     test "returns false for only wildcards" do
       meld =
         Meld.new([
-          Card.new("1", :two, :hearts, 20),
-          Card.new("2", :joker, nil, 50),
-          Card.new("3", :two, :spades, 20)
+          build(:card, id: "1", rank: :two, suit: :hearts),
+          build(:joker, id: "2"),
+          build(:card, id: "3", rank: :two, suit: :spades)
         ])
 
       refute Meld.valid?(meld)
@@ -63,9 +64,9 @@ defmodule Tranca.Game.MeldTest do
     test "returns false when wildcards exceed natural cards" do
       meld =
         Meld.new([
-          Card.new("1", :four, :hearts, 5),
-          Card.new("2", :two, :diamonds, 20),
-          Card.new("3", :joker, nil, 50)
+          build(:card, id: "1", rank: :four, suit: :hearts),
+          build(:card, id: "2", rank: :two, suit: :diamonds),
+          build(:joker, id: "3")
         ])
 
       refute Meld.valid?(meld)
@@ -74,10 +75,10 @@ defmodule Tranca.Game.MeldTest do
     test "returns true when wildcards equal natural cards" do
       meld =
         Meld.new([
-          Card.new("1", :four, :hearts, 5),
-          Card.new("2", :four, :diamonds, 5),
-          Card.new("3", :two, :spades, 20),
-          Card.new("4", :joker, nil, 50)
+          build(:card, id: "1", rank: :four, suit: :hearts),
+          build(:card, id: "2", rank: :four, suit: :diamonds),
+          build(:card, id: "3", rank: :two, suit: :spades),
+          build(:joker, id: "4")
         ])
 
       assert Meld.valid?(meld)
@@ -88,9 +89,9 @@ defmodule Tranca.Game.MeldTest do
     test "returns the natural rank of the meld" do
       meld =
         Meld.new([
-          Card.new("1", :four, :hearts, 5),
-          Card.new("2", :four, :diamonds, 5),
-          Card.new("3", :two, :spades, 20)
+          build(:card, id: "1", rank: :four, suit: :hearts),
+          build(:card, id: "2", rank: :four, suit: :diamonds),
+          build(:card, id: "3", rank: :two, suit: :spades)
         ])
 
       assert Meld.rank(meld) == :four
@@ -99,8 +100,8 @@ defmodule Tranca.Game.MeldTest do
     test "returns nil for a meld with only wildcards" do
       meld =
         Meld.new([
-          Card.new("1", :two, :hearts, 20),
-          Card.new("2", :joker, nil, 50)
+          build(:card, id: "1", rank: :two, suit: :hearts),
+          build(:joker, id: "2")
         ])
 
       assert Meld.rank(meld) == nil
@@ -109,8 +110,8 @@ defmodule Tranca.Game.MeldTest do
 
   describe "natural_cards/1 and wildcards/1" do
     test "split cards correctly" do
-      natural = Card.new("1", :four, :hearts, 5)
-      wildcard = Card.new("2", :two, :spades, 20)
+      natural = build(:card, id: "1", rank: :four, suit: :hearts)
+      wildcard = build(:card, id: "2", rank: :two, suit: :spades)
       meld = Meld.new([natural, wildcard])
 
       assert Meld.natural_cards(meld) == [natural]
@@ -122,24 +123,19 @@ defmodule Tranca.Game.MeldTest do
     test "sums card values in the meld" do
       meld =
         Meld.new([
-          Card.new("1", :ace, :hearts, 20),
-          Card.new("2", :ace, :diamonds, 20),
-          Card.new("3", :two, :spades, 20)
+          build(:card, rank: :ace, suit: :hearts),
+          build(:card, rank: :ace, suit: :diamonds),
+          build(:card, rank: :two, suit: :spades)
         ])
 
-      assert Meld.points(meld) == 60
+      # Aces are worth 10 and a 2 is worth 20.
+      assert Meld.points(meld) == 40
     end
   end
 
   describe "canastra classification" do
     test "classifies seven natural cards as canastra limpa" do
-      cards =
-        for {suit, i} <-
-              Enum.with_index([:hearts, :diamonds, :spades, :clubs, :hearts, :diamonds, :spades]) do
-          Card.new("limpa-#{i}", :four, suit, 5)
-        end
-
-      meld = Meld.new(cards)
+      meld = build(:canastra)
 
       assert meld.type == :limpa
       assert Meld.canastra?(meld)
@@ -147,14 +143,7 @@ defmodule Tranca.Game.MeldTest do
     end
 
     test "classifies seven cards with a wildcard as canastra suja" do
-      naturals =
-        for {suit, i} <-
-              Enum.with_index([:hearts, :diamonds, :spades, :clubs, :hearts, :diamonds]) do
-          Card.new("suja-nat-#{i}", :four, suit, 5)
-        end
-
-      wildcard = Card.new("suja-wild", :two, :spades, 20)
-      meld = Meld.new(naturals ++ [wildcard])
+      meld = build(:canastra, type: :suja)
 
       assert meld.type == :suja
       assert Meld.canastra?(meld)
@@ -163,12 +152,11 @@ defmodule Tranca.Game.MeldTest do
 
     test "classifies six natural cards as normal" do
       cards =
-        for {suit, i} <-
-              Enum.with_index([:hearts, :diamonds, :spades, :clubs, :hearts, :diamonds]) do
-          Card.new("normal-#{i}", :four, suit, 5)
+        for suit <- [:hearts, :diamonds, :spades, :clubs, :hearts, :diamonds] do
+          build(:card, rank: :four, suit: suit)
         end
 
-      meld = Meld.new(cards)
+      meld = build(:meld, cards: cards)
 
       assert meld.type == :normal
       refute Meld.canastra?(meld)
@@ -177,13 +165,13 @@ defmodule Tranca.Game.MeldTest do
 
     test "does not classify invalid seven-card melds as canastra" do
       cards = [
-        Card.new("1", :four, :hearts, 5),
-        Card.new("2", :four, :diamonds, 5),
-        Card.new("3", :four, :spades, 5),
-        Card.new("4", :four, :clubs, 5),
-        Card.new("5", :eight, :hearts, 5),
-        Card.new("6", :eight, :diamonds, 5),
-        Card.new("7", :eight, :spades, 5)
+        build(:card, id: "1", rank: :four, suit: :hearts),
+        build(:card, id: "2", rank: :four, suit: :diamonds),
+        build(:card, id: "3", rank: :four, suit: :spades),
+        build(:card, id: "4", rank: :four, suit: :clubs),
+        build(:card, id: "5", rank: :eight, suit: :hearts),
+        build(:card, id: "6", rank: :eight, suit: :diamonds),
+        build(:card, id: "7", rank: :eight, suit: :spades)
       ]
 
       meld = Meld.new(cards)
@@ -197,9 +185,7 @@ defmodule Tranca.Game.MeldTest do
   describe "set ranks" do
     defp set_of(rank, wildcards \\ []) do
       naturals =
-        for {suit, i} <- Enum.with_index([:hearts, :diamonds, :spades]) do
-          Card.new("#{rank}-#{i}", rank, suit, 5)
-        end
+        for suit <- [:hearts, :diamonds, :spades], do: build(:card, rank: rank, suit: suit)
 
       Meld.new(naturals ++ wildcards)
     end
@@ -213,9 +199,9 @@ defmodule Tranca.Game.MeldTest do
     test "allows wildcards in ace and 4 sets" do
       meld =
         Meld.new([
-          Card.new("a1", :ace, :hearts, 15),
-          Card.new("a2", :ace, :spades, 15),
-          Card.new("w", :two, :clubs, 20)
+          build(:card, rank: :ace, suit: :hearts),
+          build(:card, rank: :ace, suit: :spades),
+          build(:card, id: "w", rank: :two, suit: :clubs)
         ])
 
       assert Meld.validate(meld) == :ok
@@ -230,20 +216,23 @@ defmodule Tranca.Game.MeldTest do
     end
 
     test "rejects other-rank sets that include wildcards" do
-      meld = set_of(:king, [Card.new("j", :joker, nil, 50)])
+      meld = set_of(:king, [build(:joker)])
 
       assert Meld.validate(meld) == {:error, :same_rank_meld_not_allowed}
     end
 
     test "returns :invalid_meld for melds that are invalid for other reasons" do
       too_small =
-        Meld.new([Card.new("k1", :king, :hearts, 10), Card.new("k2", :king, :spades, 10)])
+        Meld.new([
+          build(:card, id: "k1", rank: :king, suit: :hearts),
+          build(:card, rank: :king, suit: :spades)
+        ])
 
       too_wild =
         Meld.new([
-          Card.new("k1", :king, :hearts, 10),
-          Card.new("w1", :two, :clubs, 20),
-          Card.new("w2", :joker, nil, 50)
+          build(:card, id: "k1", rank: :king, suit: :hearts),
+          build(:card, id: "w1", rank: :two, suit: :clubs),
+          build(:joker, id: "w2")
         ])
 
       assert Meld.validate(too_small) == {:error, :invalid_meld}
@@ -252,7 +241,7 @@ defmodule Tranca.Game.MeldTest do
   end
 
   describe "sequences" do
-    defp c(id, rank, suit), do: Card.new(id, rank, suit, 5)
+    defp c(id, rank, suit), do: build(:card, id: id, rank: rank, suit: suit)
 
     test "accepts a same-suit run of natural cards" do
       meld = Meld.new([c("1", :four, :hearts), c("2", :five, :hearts), c("3", :six, :hearts)])

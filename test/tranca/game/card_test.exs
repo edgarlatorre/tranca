@@ -30,6 +30,14 @@ defmodule Tranca.Game.CardTest do
     end
   end
 
+  describe "default_value/1" do
+    test "matches the value of every card of that rank in the deck" do
+      for card <- Card.deck() do
+        assert Card.default_value(card.rank) == card.value
+      end
+    end
+  end
+
   describe "new/4" do
     test "creates a card with the correct properties" do
       card = Card.new("1", :ace, :spades, 10)

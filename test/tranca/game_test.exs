@@ -2,6 +2,9 @@ defmodule Tranca.GameTest do
   @moduledoc false
   use ExUnit.Case, async: true
 
+  import Tranca.Factory
+  import Tranca.GameHelpers
+
   alias Tranca.Game
   alias Tranca.Game.Card
   alias Tranca.Game.Meld
@@ -168,7 +171,7 @@ defmodule Tranca.GameTest do
 
   describe "draw_from_deck/2" do
     test "gives the top deck card to the current player" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
       deck_top = hd(game.deck)
 
@@ -181,14 +184,14 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects drawing out of turn" do
-      game = started_game()
+      game = build(:started_game)
       other_player = Enum.at(game.players, 1)
 
       assert {:error, :not_your_turn} = Game.draw_from_deck(game, other_player.id)
     end
 
     test "rejects drawing twice in one turn" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
@@ -204,11 +207,11 @@ defmodule Tranca.GameTest do
   describe "take_discard_pile/3" do
     setup do
       %{
-        top: Card.new("top", :seven, :hearts, 5),
-        rest: [Card.new("r1", :king, :clubs, 10), Card.new("r2", :four, :spades, 5)],
-        h5: Card.new("h5", :five, :hearts, 5),
-        h6: Card.new("h6", :six, :hearts, 5),
-        other: Card.new("other", :queen, :diamonds, 10)
+        top: build(:card, id: "top", rank: :seven, suit: :hearts),
+        rest: [build(:card, rank: :king, suit: :clubs), build(:card, rank: :four, suit: :spades)],
+        h5: build(:card, id: "h5", rank: :five, suit: :hearts),
+        h6: build(:card, id: "h6", rank: :six, suit: :hearts),
+        other: build(:card, rank: :queen, suit: :diamonds)
       }
     end
 
@@ -227,7 +230,7 @@ defmodule Tranca.GameTest do
     end
 
     test "adds the top card to an existing team meld and takes the rest", c do
-      meld = Meld.new([Card.new("m4", :four, :hearts, 5), c.h5, c.h6])
+      meld = Meld.new([build(:card, id: "m4", rank: :four, suit: :hearts), c.h5, c.h6])
       {game, player} = discard_game([c.other], [c.top | c.rest], [meld])
 
       assert {:ok, game} = Game.take_discard_pile(game, player.id, {:add_to_meld, 0})
@@ -266,7 +269,11 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects a same-rank set other than aces or 4s", c do
-      sevens = [Card.new("s1", :seven, :clubs, 5), Card.new("s2", :seven, :spades, 5)]
+      sevens = [
+        build(:card, id: "s1", rank: :seven, suit: :clubs),
+        build(:card, id: "s2", rank: :seven, suit: :spades)
+      ]
+
       {game, player} = discard_game(sevens, [c.top | c.rest])
 
       assert {:error, :same_rank_meld_not_allowed} =
@@ -283,9 +290,9 @@ defmodule Tranca.GameTest do
     test "rejects adding the top card to a meld it doesn't fit", c do
       meld =
         Meld.new([
-          Card.new("a1", :ace, :hearts, 20),
-          Card.new("a2", :ace, :spades, 20),
-          Card.new("a3", :ace, :clubs, 20)
+          build(:card, rank: :ace, suit: :hearts),
+          build(:card, rank: :ace, suit: :spades),
+          build(:card, rank: :ace, suit: :clubs)
         ])
 
       {game, player} = discard_game([c.other], [c.top | c.rest], [meld])
@@ -311,7 +318,7 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects taking the pile when a black three is on top", c do
-      black_three = Card.new("b3", :three, :spades, 5)
+      black_three = build(:card, id: "b3", rank: :three, suit: :spades)
       {game, player} = discard_game([c.h5, c.h6], [black_three | c.rest])
 
       assert {:error, :discard_blocked_by_black_three} =
@@ -319,9 +326,9 @@ defmodule Tranca.GameTest do
     end
 
     test "allows drawing from the deck when the discard pile is blocked" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
-      black_three = Card.new("x", :three, :spades, 5)
+      black_three = build(:card, id: "x", rank: :three, suit: :spades)
       game = %{game | discard_pile: [black_three]}
 
       assert {:ok, game} = Game.draw_from_deck(game, current_player.id)
@@ -361,7 +368,7 @@ defmodule Tranca.GameTest do
 
   describe "discard/3" do
     test "moves a card from hand to discard pile and advances turn" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
       card_to_discard = hd(current_player.hand)
 
@@ -376,7 +383,7 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects discarding before drawing" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
       card_to_discard = hd(current_player.hand)
 
@@ -385,7 +392,7 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects discarding a card not in hand" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
       other_player = Enum.at(game.players, 1)
       card_from_other = hd(other_player.hand)
@@ -397,7 +404,7 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects discarding out of turn" do
-      game = started_game()
+      game = build(:started_game)
       other_player = Enum.at(game.players, 1)
 
       assert {:error, :not_your_turn} =
@@ -405,28 +412,14 @@ defmodule Tranca.GameTest do
     end
 
     test "picks up the morto when a player goes out with a canastra in 2p" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
-      [last_card] = [Card.new("last", :ace, :hearts, 20)]
+      [last_card] = [build(:card, id: "last", rank: :ace, suit: :hearts)]
 
-      game = update_player_hand_cards(game, current_player.id, [last_card])
+      game = put_hand(game, current_player.id, [last_card])
       game = %{game | drawn_this_turn: true}
 
-      canastra =
-        Meld.new(
-          for {suit, i} <-
-                Enum.with_index([
-                  :hearts,
-                  :diamonds,
-                  :spades,
-                  :clubs,
-                  :hearts,
-                  :diamonds,
-                  :spades
-                ]) do
-            Card.new("canastra-#{i}", :four, suit, 5)
-          end
-        )
+      canastra = build(:canastra)
 
       game = put_in(game.teams.a.melds, [canastra])
 
@@ -440,11 +433,11 @@ defmodule Tranca.GameTest do
     end
 
     test "does not pick up the morto without a canastra" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
-      [last_card] = [Card.new("last", :ace, :hearts, 20)]
+      [last_card] = [build(:card, id: "last", rank: :ace, suit: :hearts)]
 
-      game = update_player_hand_cards(game, current_player.id, [last_card])
+      game = put_hand(game, current_player.id, [last_card])
       game = %{game | drawn_this_turn: true}
       {:ok, game} = Game.discard(game, current_player.id, last_card.id)
 
@@ -473,26 +466,12 @@ defmodule Tranca.GameTest do
       teammate =
         Enum.find(game.players, &(&1.team == current_player.team and &1.id != current_player.id))
 
-      [last_card] = [Card.new("last", :ace, :hearts, 20)]
+      [last_card] = [build(:card, id: "last", rank: :ace, suit: :hearts)]
 
-      game = update_player_hand_cards(game, current_player.id, [last_card])
+      game = put_hand(game, current_player.id, [last_card])
       game = %{game | drawn_this_turn: true}
 
-      canastra =
-        Meld.new(
-          for {suit, i} <-
-                Enum.with_index([
-                  :hearts,
-                  :diamonds,
-                  :spades,
-                  :clubs,
-                  :hearts,
-                  :diamonds,
-                  :spades
-                ]) do
-            Card.new("canastra-#{i}", :four, suit, 5)
-          end
-        )
+      canastra = build(:canastra)
 
       game = put_in(game.teams.a.melds, [canastra])
 
@@ -507,7 +486,7 @@ defmodule Tranca.GameTest do
 
   describe "current_player/1" do
     test "returns the player whose turn it is" do
-      game = started_game()
+      game = build(:started_game)
       assert %Game.Player{seat: 0} = Game.current_player(game)
     end
 
@@ -519,7 +498,7 @@ defmodule Tranca.GameTest do
 
   describe "finish/2" do
     test "marks the game as finished with a winner" do
-      game = started_game()
+      game = build(:started_game)
       game = Game.finish(game, :a)
 
       assert game.status == :finished
@@ -527,7 +506,7 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects invalid winners" do
-      game = started_game()
+      game = build(:started_game)
 
       # Built at runtime so the type checker doesn't reject the invalid value at compile time
       invalid_winner = Enum.random([:c])
@@ -540,7 +519,7 @@ defmodule Tranca.GameTest do
 
   describe "turn rotation" do
     test "discard advances the turn to the next player" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
       card_to_discard = hd(current_player.hand)
 
@@ -601,7 +580,7 @@ defmodule Tranca.GameTest do
     end
 
     test "actions are blocked when finished" do
-      game = started_game() |> Game.finish(:a)
+      game = build(:started_game) |> Game.finish(:a)
 
       assert {:error, :game_not_playing} = Game.draw_from_deck(game, "player-0")
       assert {:error, :game_not_playing} = Game.discard(game, "player-0", "x")
@@ -611,18 +590,18 @@ defmodule Tranca.GameTest do
 
   describe "apply_black_three_penalties/1" do
     test "applies a -100 penalty per black three in a team's hands" do
-      game = started_game()
+      game = build(:started_game)
       [player_0, player_1] = Enum.sort_by(game.players, & &1.seat)
 
       game =
-        update_player_hand_cards(game, player_0.id, [
-          Card.new("b3-1", :three, :spades, 5),
-          Card.new("b3-2", :three, :clubs, 5)
+        put_hand(game, player_0.id, [
+          build(:card, rank: :three, suit: :spades),
+          build(:card, id: "b3-2", rank: :three, suit: :clubs)
         ])
 
       game =
-        update_player_hand_cards(game, player_1.id, [
-          Card.new("b3-3", :three, :spades, 5)
+        put_hand(game, player_1.id, [
+          build(:card, rank: :three, suit: :spades)
         ])
 
       game = Game.apply_black_three_penalties(game)
@@ -632,14 +611,14 @@ defmodule Tranca.GameTest do
     end
 
     test "ignores red threes and other cards" do
-      game = started_game()
+      game = build(:started_game)
       [player_0 | _] = Enum.sort_by(game.players, & &1.seat)
 
       game =
-        update_player_hand_cards(game, player_0.id, [
-          Card.new("r3", :three, :hearts, 5),
-          Card.new("b3", :three, :spades, 5),
-          Card.new("seven", :four, :hearts, 5)
+        put_hand(game, player_0.id, [
+          build(:card, id: "r3", rank: :three, suit: :hearts),
+          build(:card, id: "b3", rank: :three, suit: :spades),
+          build(:card, id: "seven", rank: :four, suit: :hearts)
         ])
 
       game = Game.apply_black_three_penalties(game)
@@ -650,37 +629,23 @@ defmodule Tranca.GameTest do
 
   describe "round_breakdown/1" do
     test "returns points, bonuses, and penalties per team" do
-      game = started_game()
+      game = build(:started_game)
       [player_0, player_1] = Enum.sort_by(game.players, & &1.seat)
 
-      limpa =
-        Meld.new(
-          for {suit, i} <-
-                Enum.with_index([
-                  :hearts,
-                  :diamonds,
-                  :spades,
-                  :clubs,
-                  :hearts,
-                  :diamonds,
-                  :spades
-                ]) do
-            Card.new("limpa-#{i}", :four, suit, 5)
-          end
-        )
+      limpa = build(:canastra)
 
       red_three_meld =
         Meld.new([
-          Card.new("r3", :three, :hearts, 5),
-          Card.new("four-1", :four, :hearts, 5),
-          Card.new("four-2", :four, :diamonds, 5)
+          build(:card, id: "r3", rank: :three, suit: :hearts),
+          build(:card, id: "four-1", rank: :four, suit: :hearts),
+          build(:card, id: "four-2", rank: :four, suit: :diamonds)
         ])
 
       game =
         game
         |> put_in([Access.key(:teams), :a, Access.key(:melds)], [limpa, red_three_meld])
-        |> update_player_hand_cards(player_0.id, [Card.new("b3", :three, :spades, 5)])
-        |> update_player_hand_cards(player_1.id, [Card.new("b3-2", :three, :clubs, 5)])
+        |> put_hand(player_0.id, [build(:card, id: "b3", rank: :three, suit: :spades)])
+        |> put_hand(player_1.id, [build(:card, id: "b3-2", rank: :three, suit: :clubs)])
 
       breakdown = Game.round_breakdown(game)
 
@@ -700,78 +665,42 @@ defmodule Tranca.GameTest do
 
   describe "score_round/1" do
     test "scores meld points, canastra bonuses, red threes, and black threes" do
-      game = started_game()
+      game = build(:started_game)
       [player_0, player_1] = Enum.sort_by(game.players, & &1.seat)
 
-      limpa =
-        Meld.new(
-          for {suit, i} <-
-                Enum.with_index([
-                  :hearts,
-                  :diamonds,
-                  :spades,
-                  :clubs,
-                  :hearts,
-                  :diamonds,
-                  :spades
-                ]) do
-            Card.new("limpa-#{i}", :four, suit, 5)
-          end
-        )
+      limpa = build(:canastra)
 
-      suja =
-        Meld.new([
-          Card.new("suja-wild", :two, :spades, 20)
-          | for(
-              {suit, i} <-
-                Enum.with_index([:hearts, :diamonds, :spades, :clubs, :hearts, :diamonds]),
-              do: Card.new("suja-#{i}", :ace, suit, 5)
-            )
-        ])
+      suja = build(:canastra, rank: :ace, type: :suja)
 
       red_three_meld =
         Meld.new([
-          Card.new("r3", :three, :hearts, 5),
-          Card.new("four-1", :four, :hearts, 5),
-          Card.new("four-2", :four, :diamonds, 5)
+          build(:card, id: "r3", rank: :three, suit: :hearts),
+          build(:card, id: "four-1", rank: :four, suit: :hearts),
+          build(:card, id: "four-2", rank: :four, suit: :diamonds)
         ])
 
       game =
         game
         |> put_in([Access.key(:teams), :a, Access.key(:melds)], [limpa, suja, red_three_meld])
-        |> update_player_hand_cards(player_0.id, [Card.new("b3", :three, :spades, 5)])
-        |> update_player_hand_cards(player_1.id, [Card.new("b3-2", :three, :clubs, 5)])
+        |> put_hand(player_0.id, [build(:card, id: "b3", rank: :three, suit: :spades)])
+        |> put_hand(player_1.id, [build(:card, id: "b3-2", rank: :three, suit: :clubs)])
 
       game = Game.score_round(game)
 
-      # Limpa: 7 * 5 + 500 = 535
-      # Suja: 6 * 5 + 20 + 300 = 350
+      # Limpa (seven 4s): 7 * 5 + 500 = 535
+      # Suja (six aces and a 2): 6 * 10 + 20 + 300 = 380
       # Red three meld: 3 * 5 + 100 = 115
       # Black three penalty: -100
-      assert game.teams.a.score == 535 + 350 + 115 - 100
+      assert game.teams.a.score == 535 + 380 + 115 - 100
       assert game.teams.b.score == -100
     end
 
     test "finishes the game when a team reaches the target score" do
-      game = started_game()
+      game = build(:started_game)
 
       game = %{game | target_score: 500}
 
-      limpa =
-        Meld.new(
-          for {suit, i} <-
-                Enum.with_index([
-                  :hearts,
-                  :diamonds,
-                  :spades,
-                  :clubs,
-                  :hearts,
-                  :diamonds,
-                  :spades
-                ]) do
-            Card.new("limpa-#{i}", :four, suit, 5)
-          end
-        )
+      limpa = build(:canastra)
 
       game = put_in(game.teams.a.melds, [limpa])
       game = Game.score_round(game)
@@ -783,24 +712,24 @@ defmodule Tranca.GameTest do
 
   describe "match_winner/1" do
     test "returns the winning team when target score is reached" do
-      game = started_game()
+      game = build(:started_game)
       game = put_in(game.teams.a.score, 3000)
 
       assert Game.match_winner(game) == {:ok, :a}
     end
 
     test "returns :none when no team has reached the target" do
-      game = started_game()
+      game = build(:started_game)
       assert Game.match_winner(game) == :none
     end
   end
 
   describe "place_red_three/3" do
     defp game_with_red_three do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
-      red_three = Card.new("r3", :three, :hearts, 5)
-      game = update_player_hand_cards(game, current_player.id, [red_three | current_player.hand])
+      red_three = build(:card, id: "r3", rank: :three, suit: :hearts)
+      game = put_hand(game, current_player.id, [red_three | current_player.hand])
       {game, current_player, red_three}
     end
 
@@ -843,13 +772,13 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects a black 3 and any other card, leaving it in hand" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
-      black_three = Card.new("b3", :three, :spades, 5)
-      ace = Card.new("ace", :ace, :hearts, 15)
+      black_three = build(:card, id: "b3", rank: :three, suit: :spades)
+      ace = build(:card, rank: :ace, suit: :hearts)
 
       game =
-        update_player_hand_cards(game, current_player.id, [black_three, ace | current_player.hand])
+        put_hand(game, current_player.id, [black_three, ace | current_player.hand])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
@@ -889,13 +818,13 @@ defmodule Tranca.GameTest do
 
   describe "apply_red_three_bonus/1" do
     test "awards +100 for each red three in a team's melds" do
-      game = started_game()
+      game = build(:started_game)
 
       red_three_meld =
         Meld.new([
-          Card.new("r3-1", :three, :hearts, 5),
-          Card.new("r3-2", :three, :diamonds, 5),
-          Card.new("b3", :three, :spades, 5)
+          build(:card, rank: :three, suit: :hearts),
+          build(:card, rank: :three, suit: :diamonds),
+          build(:card, id: "b3", rank: :three, suit: :spades)
         ])
 
       game = put_in(game.teams.a.melds, [red_three_meld])
@@ -906,13 +835,13 @@ defmodule Tranca.GameTest do
     end
 
     test "ignores black threes and other cards in melds" do
-      game = started_game()
+      game = build(:started_game)
 
       meld =
         Meld.new([
-          Card.new("b3", :three, :spades, 5),
-          Card.new("seven", :four, :hearts, 5),
-          Card.new("seven2", :four, :diamonds, 5)
+          build(:card, id: "b3", rank: :three, suit: :spades),
+          build(:card, id: "seven", rank: :four, suit: :hearts),
+          build(:card, rank: :four, suit: :diamonds)
         ])
 
       game = put_in(game.teams.a.melds, [meld])
@@ -924,19 +853,19 @@ defmodule Tranca.GameTest do
 
   describe "meld/3" do
     test "lays down a valid first meld meeting the minimum points" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
       [_card_1, _card_2, _card_3, card_4 | rest] = current_player.hand
 
       # Replace four cards with aces to form a valid meld.
       matching_cards = [
-        Card.new("meld-1", :ace, :hearts, 20),
-        Card.new("meld-2", :ace, :diamonds, 20),
-        Card.new("meld-3", :ace, :spades, 20),
-        Card.new("meld-4", :ace, :clubs, 20)
+        build(:card, id: "meld-1", rank: :ace, suit: :hearts),
+        build(:card, id: "meld-2", rank: :ace, suit: :diamonds),
+        build(:card, id: "meld-3", rank: :ace, suit: :spades),
+        build(:card, rank: :ace, suit: :clubs)
       ]
 
-      game = update_player_hand_cards(game, current_player.id, matching_cards ++ [card_4 | rest])
+      game = put_hand(game, current_player.id, matching_cards ++ [card_4 | rest])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
@@ -950,18 +879,18 @@ defmodule Tranca.GameTest do
     end
 
     test "accepts a low-value first meld (no first-meld minimum)" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
       [_card_1, _card_2, card_3 | rest] = current_player.hand
 
       # Three sevens are worth only 15 points.
       matching_cards = [
-        Card.new("meld-1", :four, :hearts, 5),
-        Card.new("meld-2", :four, :diamonds, 5),
-        Card.new("meld-3", :four, :spades, 5)
+        build(:card, id: "meld-1", rank: :four, suit: :hearts),
+        build(:card, id: "meld-2", rank: :four, suit: :diamonds),
+        build(:card, id: "meld-3", rank: :four, suit: :spades)
       ]
 
-      game = update_player_hand_cards(game, current_player.id, matching_cards ++ [card_3 | rest])
+      game = put_hand(game, current_player.id, matching_cards ++ [card_3 | rest])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
       refute game.teams.a.first_meld_done
@@ -973,7 +902,7 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects an invalid meld" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
       [card_1, card_2, card_3 | _rest] = current_player.hand
 
@@ -984,16 +913,16 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects a same-rank meld of a rank other than aces or 4s" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       kings = [
-        Card.new("king-1", :king, :hearts, 10),
-        Card.new("king-2", :king, :diamonds, 10),
-        Card.new("king-3", :king, :spades, 10)
+        build(:card, id: "king-1", rank: :king, suit: :hearts),
+        build(:card, id: "king-2", rank: :king, suit: :diamonds),
+        build(:card, id: "king-3", rank: :king, suit: :spades)
       ]
 
-      game = update_player_hand_cards(game, current_player.id, kings ++ current_player.hand)
+      game = put_hand(game, current_player.id, kings ++ current_player.hand)
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
       assert {:error, :same_rank_meld_not_allowed} =
@@ -1003,16 +932,16 @@ defmodule Tranca.GameTest do
     end
 
     test "lays down a set of aces with a 2 as a wildcard" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       cards = [
-        Card.new("ace-1", :ace, :hearts, 15),
-        Card.new("ace-2", :ace, :diamonds, 15),
-        Card.new("two-1", :two, :clubs, 20)
+        build(:card, rank: :ace, suit: :hearts),
+        build(:card, rank: :ace, suit: :diamonds),
+        build(:card, rank: :two, suit: :clubs)
       ]
 
-      game = update_player_hand_cards(game, current_player.id, cards ++ current_player.hand)
+      game = put_hand(game, current_player.id, cards ++ current_player.hand)
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
       assert {:ok, game} = Game.meld(game, current_player.id, Enum.map(cards, & &1.id))
@@ -1020,7 +949,7 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects melding before drawing" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
       [card_1, card_2, card_3 | _rest] = current_player.hand
 
@@ -1029,24 +958,24 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects melding out of turn" do
-      game = started_game()
+      game = build(:started_game)
       other_player = Enum.at(game.players, 1)
 
       assert {:error, :not_your_turn} = Game.meld(game, other_player.id, ["x", "y", "z"])
     end
 
     test "lays down a sequence using a 2 as a wildcard" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       # 4♥ 6♥ with a 2♣ standing in for the 5♥.
       meld_cards = [
-        Card.new("seq-4", :four, :hearts, 5),
-        Card.new("seq-6", :six, :hearts, 5),
-        Card.new("seq-2", :two, :clubs, 20)
+        build(:card, id: "seq-4", rank: :four, suit: :hearts),
+        build(:card, id: "seq-6", rank: :six, suit: :hearts),
+        build(:card, id: "seq-2", rank: :two, suit: :clubs)
       ]
 
-      game = update_player_hand_cards(game, current_player.id, meld_cards ++ current_player.hand)
+      game = put_hand(game, current_player.id, meld_cards ++ current_player.hand)
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
       assert {:ok, game} = Game.meld(game, current_player.id, Enum.map(meld_cards, & &1.id))
@@ -1058,23 +987,22 @@ defmodule Tranca.GameTest do
 
   describe "add_to_meld/4" do
     test "adds a natural card to a set that holds a joker, and the joker stays" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       meld =
         Meld.new([
-          Card.new("four-1", :four, :diamonds, 5),
-          Card.new("four-2", :four, :spades, 5),
-          Card.new("joker", :joker, nil, 50)
+          build(:card, id: "four-1", rank: :four, suit: :diamonds),
+          build(:card, id: "four-2", rank: :four, suit: :spades),
+          build(:joker, id: "joker")
         ])
 
-      natural = Card.new("natural", :four, :hearts, 5)
+      natural = build(:card, id: "natural", rank: :four, suit: :hearts)
 
       game =
         game
-        |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
-        |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
-        |> update_player_hand_cards(current_player.id, [natural | current_player.hand])
+        |> put_melds(:a, [meld])
+        |> put_hand(current_player.id, [natural | current_player.hand])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
@@ -1087,23 +1015,22 @@ defmodule Tranca.GameTest do
     end
 
     test "adds the missing card to a sequence whose gap a 2 fills, and the 2 stays" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       meld =
         Meld.new([
-          Card.new("seq-4", :four, :hearts, 5),
-          Card.new("seq-6", :six, :hearts, 5),
-          Card.new("seq-2", :two, :clubs, 20)
+          build(:card, id: "seq-4", rank: :four, suit: :hearts),
+          build(:card, id: "seq-6", rank: :six, suit: :hearts),
+          build(:card, id: "seq-2", rank: :two, suit: :clubs)
         ])
 
-      natural = Card.new("seq-5", :five, :hearts, 5)
+      natural = build(:card, id: "seq-5", rank: :five, suit: :hearts)
 
       game =
         game
-        |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
-        |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
-        |> update_player_hand_cards(current_player.id, [natural | current_player.hand])
+        |> put_melds(:a, [meld])
+        |> put_hand(current_player.id, [natural | current_player.hand])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
@@ -1116,23 +1043,22 @@ defmodule Tranca.GameTest do
     end
 
     test "adds a card to the end of a sequence" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       meld =
         Meld.new([
-          Card.new("seq-4", :four, :hearts, 5),
-          Card.new("seq-5", :five, :hearts, 5),
-          Card.new("seq-6", :six, :hearts, 5)
+          build(:card, id: "seq-4", rank: :four, suit: :hearts),
+          build(:card, id: "seq-5", rank: :five, suit: :hearts),
+          build(:card, id: "seq-6", rank: :six, suit: :hearts)
         ])
 
-      extra = Card.new("seq-7", :seven, :hearts, 5)
+      extra = build(:card, id: "seq-7", rank: :seven, suit: :hearts)
 
       game =
         game
-        |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
-        |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
-        |> update_player_hand_cards(current_player.id, [extra | current_player.hand])
+        |> put_melds(:a, [meld])
+        |> put_hand(current_player.id, [extra | current_player.hand])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
@@ -1141,23 +1067,22 @@ defmodule Tranca.GameTest do
     end
 
     test "adds a matching card to an existing meld" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       meld =
         Meld.new([
-          Card.new("four-1", :four, :hearts, 5),
-          Card.new("four-2", :four, :diamonds, 5),
-          Card.new("four-3", :four, :spades, 5)
+          build(:card, id: "four-1", rank: :four, suit: :hearts),
+          build(:card, id: "four-2", rank: :four, suit: :diamonds),
+          build(:card, id: "four-3", rank: :four, suit: :spades)
         ])
 
-      extra = Card.new("four-4", :four, :clubs, 5)
+      extra = build(:card, id: "four-4", rank: :four, suit: :clubs)
 
       game =
         game
-        |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
-        |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
-        |> update_player_hand_cards(current_player.id, [extra | current_player.hand])
+        |> put_melds(:a, [meld])
+        |> put_hand(current_player.id, [extra | current_player.hand])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
@@ -1169,24 +1094,23 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects growing a same-rank meld of a rank other than aces or 4s" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       # A king set laid down before the aces-and-4s rule existed.
       meld =
         Meld.new([
-          Card.new("king-1", :king, :hearts, 10),
-          Card.new("king-2", :king, :diamonds, 10),
-          Card.new("king-3", :king, :spades, 10)
+          build(:card, id: "king-1", rank: :king, suit: :hearts),
+          build(:card, id: "king-2", rank: :king, suit: :diamonds),
+          build(:card, id: "king-3", rank: :king, suit: :spades)
         ])
 
-      extra = Card.new("king-4", :king, :clubs, 10)
+      extra = build(:card, rank: :king, suit: :clubs)
 
       game =
         game
-        |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
-        |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
-        |> update_player_hand_cards(current_player.id, [extra | current_player.hand])
+        |> put_melds(:a, [meld])
+        |> put_hand(current_player.id, [extra | current_player.hand])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
@@ -1195,23 +1119,22 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects adding a card of a different rank" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       meld =
         Meld.new([
-          Card.new("four-1", :four, :hearts, 5),
-          Card.new("four-2", :four, :diamonds, 5),
-          Card.new("four-3", :four, :spades, 5)
+          build(:card, id: "four-1", rank: :four, suit: :hearts),
+          build(:card, id: "four-2", rank: :four, suit: :diamonds),
+          build(:card, id: "four-3", rank: :four, suit: :spades)
         ])
 
-      wrong = Card.new("eight", :eight, :clubs, 5)
+      wrong = build(:card, rank: :eight, suit: :clubs)
 
       game =
         game
-        |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
-        |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], true)
-        |> update_player_hand_cards(current_player.id, [wrong | current_player.hand])
+        |> put_melds(:a, [meld])
+        |> put_hand(current_player.id, [wrong | current_player.hand])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
@@ -1219,22 +1142,22 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects adding to a meld before the first meld is done" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
 
       meld =
         Meld.new([
-          Card.new("four-1", :four, :hearts, 5),
-          Card.new("four-2", :four, :diamonds, 5),
-          Card.new("four-3", :four, :spades, 5)
+          build(:card, id: "four-1", rank: :four, suit: :hearts),
+          build(:card, id: "four-2", rank: :four, suit: :diamonds),
+          build(:card, id: "four-3", rank: :four, suit: :spades)
         ])
 
-      extra = Card.new("four-4", :four, :clubs, 5)
+      extra = build(:card, id: "four-4", rank: :four, suit: :clubs)
 
       game =
         game
         |> put_in([Access.key(:teams), :a, Access.key(:melds)], [meld])
-        |> update_player_hand_cards(current_player.id, [extra | current_player.hand])
+        |> put_hand(current_player.id, [extra | current_player.hand])
 
       {:ok, game} = Game.draw_from_deck(game, current_player.id)
 
@@ -1242,7 +1165,7 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects adding to a meld out of turn" do
-      game = started_game()
+      game = build(:started_game)
       other_player = Enum.at(game.players, 1)
 
       assert {:error, :not_your_turn} =
@@ -1252,7 +1175,7 @@ defmodule Tranca.GameTest do
 
   describe "rejoin_player/4" do
     test "re-adds a player to a playing game" do
-      game = started_game()
+      game = build(:started_game)
       [player_0, player_1] = Enum.sort_by(game.players, & &1.seat)
 
       game =
@@ -1269,7 +1192,7 @@ defmodule Tranca.GameTest do
     end
 
     test "rejects rejoining when the seat is taken" do
-      game = started_game()
+      game = build(:started_game)
       [player_0 | _] = Enum.sort_by(game.players, & &1.seat)
 
       assert {:error, :seat_taken} =
@@ -1286,14 +1209,14 @@ defmodule Tranca.GameTest do
 
   describe "pickup_morto/2" do
     test "returns an error when no morto is left" do
-      game = started_game()
+      game = build(:started_game)
       game = %{game | mortos: []}
 
       assert {:error, :empty_morto} = Game.pickup_morto(game, "player-0")
     end
 
     test "gives each team one morto, leaving the other for the other team" do
-      game = started_game()
+      game = build(:started_game)
       [morto_1, morto_2] = game.mortos
 
       assert {:ok, game} = Game.pickup_morto(game, "player-0")
@@ -1308,7 +1231,7 @@ defmodule Tranca.GameTest do
     end
 
     test "refuses a second morto for the same team" do
-      game = started_game()
+      game = build(:started_game)
 
       assert {:ok, game} = Game.pickup_morto(game, "player-0")
 
@@ -1317,32 +1240,18 @@ defmodule Tranca.GameTest do
     end
 
     test "returns an error for an unknown player" do
-      assert {:error, :player_not_found} = Game.pickup_morto(started_game(), "nobody")
+      assert {:error, :player_not_found} = Game.pickup_morto(build(:started_game), "nobody")
     end
 
     test "continues discard normally when morto pickup fails" do
-      game = started_game()
+      game = build(:started_game)
       current_player = Enum.at(game.players, game.turn)
-      [last_card] = [Card.new("last", :ace, :hearts, 20)]
+      [last_card] = [build(:card, id: "last", rank: :ace, suit: :hearts)]
 
-      game = update_player_hand_cards(game, current_player.id, [last_card])
+      game = put_hand(game, current_player.id, [last_card])
       game = %{game | drawn_this_turn: true, mortos: []}
 
-      canastra =
-        Meld.new(
-          for {suit, i} <-
-                Enum.with_index([
-                  :hearts,
-                  :diamonds,
-                  :spades,
-                  :clubs,
-                  :hearts,
-                  :diamonds,
-                  :spades
-                ]) do
-            Card.new("canastra-#{i}", :four, suit, 5)
-          end
-        )
+      canastra = build(:canastra)
 
       game = put_in(game.teams.a.melds, [canastra])
 
@@ -1358,24 +1267,15 @@ defmodule Tranca.GameTest do
     end)
   end
 
-  defp started_game do
-    Game.new("game-1", 2)
-    |> add_players([{"user-1", 0, :a}, {"user-2", 1, :b}])
-    |> then(fn game ->
-      {:ok, game} = Game.start(game, 42)
-      game
-    end)
-  end
-
   # Player 0's turn with a known hand and a discard pile of
   # [top | rest] (top first).
   defp discard_game(hand, pile, melds \\ []) do
-    game = started_game()
+    game = build(:started_game)
     player = Enum.at(game.players, game.turn)
 
     game =
       game
-      |> update_player_hand_cards(player.id, hand)
+      |> put_hand(player.id, hand)
       |> Map.put(:discard_pile, pile)
       |> put_in([Access.key(:teams), :a, Access.key(:melds)], melds)
       |> put_in([Access.key(:teams), :a, Access.key(:first_meld_done)], melds != [])
@@ -1384,17 +1284,4 @@ defmodule Tranca.GameTest do
   end
 
   defp hand_of(game, player_id), do: Enum.find(game.players, &(&1.id == player_id)).hand
-
-  defp update_player_hand_cards(game, player_id, new_hand) do
-    players =
-      Enum.map(game.players, fn player ->
-        if player.id == player_id do
-          %{player | hand: new_hand}
-        else
-          player
-        end
-      end)
-
-    %{game | players: players}
-  end
 end
