@@ -7,6 +7,19 @@
 # General application configuration
 import Config
 
+config :tranca, :scopes,
+  user: [
+    default: true,
+    module: Tranca.Accounts.Scope,
+    assign_key: :current_scope,
+    access_path: [:user, :id],
+    schema_key: :user_id,
+    schema_type: :id,
+    schema_table: :users,
+    test_data_fixture: Tranca.AccountsFixtures,
+    test_setup_helper: :register_and_log_in_user
+  ]
+
 config :tranca,
   ecto_repos: [Tranca.Repo],
   generators: [timestamp_type: :utc_datetime]
@@ -30,6 +43,10 @@ config :tranca, TrancaWeb.Endpoint,
 # For production it's recommended to configure a different adapter
 # at the `config/runtime.exs`.
 config :tranca, Tranca.Mailer, adapter: Swoosh.Adapters.Local
+
+# Sender of account emails (login links, confirmations). Production reads
+# it from the environment in config/runtime.exs.
+config :tranca, :mail_from, {"Tranca", "contact@example.com"}
 
 # Configure esbuild (the version is required)
 config :esbuild,

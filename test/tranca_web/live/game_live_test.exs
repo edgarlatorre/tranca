@@ -5,13 +5,14 @@ defmodule TrancaWeb.GameLiveTest do
   import Phoenix.LiveViewTest
   import Tranca.Factory
   import Tranca.GameHelpers
+  import TrancaWeb.PlayerHelpers
 
   alias Tranca.Game.Meld
   alias Tranca.Games
 
   describe "GameLive" do
     test "renders the game table for a waiting game", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_waiting_game("waiting-game", 4, ["player-1", "player-2"])
 
       {:ok, view, _html} = live(conn, ~p"/games/waiting-game")
@@ -25,12 +26,12 @@ defmodule TrancaWeb.GameLiveTest do
     test "starts the match for everyone when the second player joins", %{conn: conn} do
       setup_waiting_game("auto-start-game", 2, ["creator"])
 
-      creator_conn = Plug.Test.init_test_session(conn, %{"user_id" => "creator"})
+      creator_conn = log_in_player(conn, "creator")
       {:ok, creator_view, _html} = live(creator_conn, ~p"/games/auto-start-game")
       assert has_element?(creator_view, "p", "1 / 2 players joined")
 
       # The second player opens the game link and takes the last seat.
-      joiner_conn = Plug.Test.init_test_session(build_conn(), %{"user_id" => "joiner"})
+      joiner_conn = log_in_player(build_conn(), "joiner")
       {:ok, joiner_view, _html} = live(joiner_conn, ~p"/games/auto-start-game")
 
       assert {:ok, game} = Games.get_game("auto-start-game")
@@ -49,7 +50,7 @@ defmodule TrancaWeb.GameLiveTest do
       conn: conn
     } do
       setup_waiting_game("same-session-game", 2, ["creator"])
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "creator"})
+      conn = log_in_player(conn, "creator")
 
       {:ok, _view, _html} = live(conn, ~p"/games/same-session-game")
       {:ok, view, _html} = live(conn, ~p"/games/same-session-game")
@@ -60,8 +61,30 @@ defmodule TrancaWeb.GameLiveTest do
       assert length(game.players) == 1
     end
 
+    test "sends a logged-out visitor to log in, then back to the match to join it", %{
+      conn: conn
+    } do
+      setup_waiting_game("logged-out-link-game", 2, ["player-1"])
+
+      conn = get(conn, ~p"/games/logged-out-link-game")
+      assert redirected_to(conn) == ~p"/users/log-in"
+      assert get_session(conn, :user_return_to) == "/games/logged-out-link-game"
+      assert {:ok, %{players: [_]}} = Games.get_game("logged-out-link-game")
+
+      user = player_user("link-follower")
+      {token, _hashed_token} = Tranca.AccountsFixtures.generate_user_magic_link_token(user)
+      conn = post(recycle(conn), ~p"/users/log-in", %{"user" => %{"token" => token}})
+      assert redirected_to(conn) == "/games/logged-out-link-game"
+
+      {:ok, view, _html} = live(recycle(conn), ~p"/games/logged-out-link-game")
+
+      assert has_element?(view, "span", "You")
+      assert {:ok, %{status: :playing, players: players}} = Games.get_game("logged-out-link-game")
+      assert Enum.any?(players, &(&1.user_id == player_key("link-follower")))
+    end
+
     test "auto-joins a waiting game when user is not seated", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "late-joiner"})
+      conn = log_in_player(conn, "late-joiner")
       setup_waiting_game("auto-join-game", 4, ["player-1"])
 
       {:ok, view, _html} = live(conn, ~p"/games/auto-join-game")
@@ -72,7 +95,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "shows an error for a missing game", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
 
       {:ok, view, _html} = live(conn, ~p"/games/missing-game")
 
@@ -80,7 +103,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "shows a full game to a user who is not seated", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "spectator"})
+      conn = log_in_player(conn, "spectator")
       setup_waiting_game("spectated-game", 2, ["player-1", "player-2"])
 
       {:ok, view, _html} = live(conn, ~p"/games/spectated-game")
@@ -90,7 +113,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "renders playing game state", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("playing-game", 2, ["player-1", "player-2"])
 
       {:ok, view, _html} = live(conn, ~p"/games/playing-game")
@@ -101,7 +124,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "re-renders when the game state is updated", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("pubsub-game", 2, ["player-1", "player-2"])
 
       {:ok, view, _html} = live(conn, ~p"/games/pubsub-game")
@@ -121,24 +144,26 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "draws a card from the deck", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("draw-game", 2, ["player-1", "player-2"])
 
       {:ok, view, _html} = live(conn, ~p"/games/draw-game")
 
       assert {:ok, game_before} = Games.get_game("draw-game")
-      hand_size = length(Enum.find(game_before.players, &(&1.user_id == "player-1")).hand)
+
+      hand_size =
+        length(Enum.find(game_before.players, &(&1.user_id == player_key("player-1"))).hand)
 
       assert view |> element("#draw-deck") |> render_click()
 
       assert {:ok, game_after} = Games.get_game("draw-game")
-      player = Enum.find(game_after.players, &(&1.user_id == "player-1"))
+      player = Enum.find(game_after.players, &(&1.user_id == player_key("player-1")))
       assert length(player.hand) == hand_size + 1
       assert game_after.drawn_this_turn
     end
 
     test "discards a selected card", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("discard-game", 2, ["player-1", "player-2"])
       {:ok, game} = Games.draw_from_deck("discard-game", "player-0")
       current_player = Enum.at(game.players, game.turn)
@@ -160,7 +185,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "melds selected cards", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("meld-game", 2, ["player-1", "player-2"])
 
       meld_cards = [
@@ -194,7 +219,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "adds a selected card to an existing meld", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("add-game", 2, ["player-1", "player-2"])
 
       base_meld =
@@ -228,7 +253,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "takes the discard pile by melding its top card with selected cards", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("take-discard-game", 2, ["player-1", "player-2"])
 
       top = build(:card, id: "pile-top", rank: :seven, suit: :hearts)
@@ -247,7 +272,7 @@ defmodule TrancaWeb.GameLiveTest do
       view |> element("#take-discard") |> render_click()
 
       assert {:ok, game} = Games.get_game("take-discard-game")
-      player = Enum.find(game.players, &(&1.user_id == "player-1"))
+      player = Enum.find(game.players, &(&1.user_id == player_key("player-1")))
       assert player.hand == [below]
       assert game.discard_pile == []
       assert game.drawn_this_turn
@@ -259,7 +284,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "takes the discard pile by adding its top card to a team meld", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("take-discard-meld-game", 2, ["player-1", "player-2"])
 
       top = build(:card, id: "pile-top", rank: :seven, suit: :hearts)
@@ -286,13 +311,13 @@ defmodule TrancaWeb.GameLiveTest do
       assert [meld] = game.teams.a.melds
       assert length(meld.cards) == 4
       assert top in meld.cards
-      assert below in Enum.find(game.players, &(&1.user_id == "player-1")).hand
+      assert below in Enum.find(game.players, &(&1.user_id == player_key("player-1"))).hand
       assert game.discard_pile == []
       refute has_element?(view, "#own-melds-add-discard-top-0")
     end
 
     test "explains how to take the discard pile when no cards are selected", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("take-discard-empty-game", 2, ["player-1", "player-2"])
 
       update_server_game(
@@ -311,7 +336,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "rejects taking the discard pile when the top card makes no meld", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("take-discard-invalid-game", 2, ["player-1", "player-2"])
 
       top = build(:card, id: "pile-top", rank: :seven, suit: :hearts)
@@ -335,7 +360,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "shows an error when melding invalid cards", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("invalid-meld-game", 2, ["player-1", "player-2"])
 
       invalid_cards = [
@@ -364,7 +389,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "explains that same-rank melds are only for aces and 4s", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("king-set-game", 2, ["player-1", "player-2"])
 
       kings = [
@@ -393,7 +418,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "places a selected red 3 in the team's meld area", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("red-three-game", 2, ["player-1", "player-2"])
 
       red_three = build(:card, id: "red-three", rank: :three, suit: :diamonds)
@@ -419,7 +444,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "disables action buttons for the non-current player", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-2"})
+      conn = log_in_player(conn, "player-2")
       setup_playing_game("waiting-turn-game", 2, ["player-1", "player-2"])
 
       {:ok, view, _html} = live(conn, ~p"/games/waiting-turn-game")
@@ -430,7 +455,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "shows morto indicator when morto is available", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("morto-available-game", 2, ["player-1", "player-2"])
 
       {:ok, view, _html} = live(conn, ~p"/games/morto-available-game")
@@ -441,7 +466,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "picks up morto automatically when player goes out with a canastra", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("morto-pickup-game", 2, ["player-1", "player-2"])
 
       last_card = build(:card, rank: :four, suit: :hearts)
@@ -475,7 +500,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "shows an empty morto spot and both teams when both are taken", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("morto-taken-game", 2, ["player-1", "player-2"])
 
       update_server_game("morto-taken-game", &%{&1 | mortos: [], mortos_taken_by: [:a, :b]})
@@ -488,7 +513,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "offers no way to take a joker back out of a meld", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("joker-stays-game", 2, ["player-1", "player-2"])
 
       joker = build(:joker)
@@ -527,7 +552,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "shows black three discard block message", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("black-three-game", 2, ["player-1", "player-2"])
 
       black_three = build(:card, rank: :three, suit: :spades)
@@ -541,7 +566,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "shows round end screen with breakdown", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("round-end-game", 2, ["player-1", "player-2"])
 
       update_server_game("round-end-game", fn game ->
@@ -563,7 +588,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "shows game over screen with scores and round history", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("game-over-game", 2, ["player-1", "player-2"])
       {:ok, _} = Games.save_round_result("game-over-game", 1, 1500, 800, "a")
 
@@ -586,7 +611,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "creates a rematch and redirects", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("rematch-game", 2, ["player-1", "player-2"])
 
       update_server_game("rematch-game", &%{&1 | status: :finished, winner: :a})
@@ -602,7 +627,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "redirects when a rematch is broadcast via PubSub", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-2"})
+      conn = log_in_player(conn, "player-2")
       setup_playing_game("rematch-pubsub-game", 2, ["player-1", "player-2"])
 
       {:ok, view, _html} = live(conn, ~p"/games/rematch-pubsub-game")
@@ -617,11 +642,11 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "rejoins a player on refresh during an active game", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("rejoin-game", 2, ["player-1", "player-2"])
 
       update_server_game("rejoin-game", fn game ->
-        %{game | players: Enum.filter(game.players, &(&1.user_id == "player-2"))}
+        %{game | players: Enum.filter(game.players, &(&1.user_id == player_key("player-2")))}
       end)
 
       {:ok, view, _html} = live(conn, ~p"/games/rejoin-game")
@@ -630,7 +655,7 @@ defmodule TrancaWeb.GameLiveTest do
 
       assert {:ok, game} = Games.get_game("rejoin-game")
       assert length(game.players) == 2
-      assert Enum.any?(game.players, &(&1.user_id == "player-1"))
+      assert Enum.any?(game.players, &(&1.user_id == player_key("player-1")))
     end
 
     test "shows the opponent's melds on top and the player's own team at the bottom", %{
@@ -640,11 +665,11 @@ defmodule TrancaWeb.GameLiveTest do
       {:ok, game} = Games.get_game("meld-sides-game")
 
       for user_id <- ["player-1", "player-2"] do
-        player = Enum.find(game.players, &(&1.user_id == user_id))
+        player = Enum.find(game.players, &(&1.user_id == player_key(user_id)))
         own = player.team |> to_string() |> String.upcase()
         other = if player.team == :a, do: "B", else: "A"
 
-        conn = Plug.Test.init_test_session(conn, %{"user_id" => user_id})
+        conn = log_in_player(conn, user_id)
         {:ok, view, _html} = live(conn, ~p"/games/meld-sides-game")
 
         assert has_element?(view, "#own-melds", "Team #{own}")
@@ -653,7 +678,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "renders responsive layout for mobile", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("responsive-game", 2, ["player-1", "player-2"])
 
       {:ok, view, html} = live(conn, ~p"/games/responsive-game")
@@ -669,10 +694,10 @@ defmodule TrancaWeb.GameLiveTest do
     test "seats players around the table relative to the viewer", %{conn: conn} do
       setup_playing_game("seating-game", 4, ["p1", "p2", "p3", "p4"])
       {:ok, game} = Games.get_game("seating-game")
-      me = Enum.find(game.players, &(&1.user_id == "p2"))
+      me = Enum.find(game.players, &(&1.user_id == player_key("p2")))
       seat_at = fn offset -> rem(me.seat + offset, 4) end
 
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "p2"})
+      conn = log_in_player(conn, "p2")
       {:ok, view, _html} = live(conn, ~p"/games/seating-game")
 
       # You sit at the bottom (your hand), the next player on the left,
@@ -687,9 +712,9 @@ defmodule TrancaWeb.GameLiveTest do
     test "seats the opponent at the top in a 2-player game", %{conn: conn} do
       setup_playing_game("seating-2p-game", 2, ["player-1", "player-2"])
       {:ok, game} = Games.get_game("seating-2p-game")
-      opponent = Enum.find(game.players, &(&1.user_id == "player-2"))
+      opponent = Enum.find(game.players, &(&1.user_id == player_key("player-2")))
 
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       {:ok, view, _html} = live(conn, ~p"/games/seating-2p-game")
 
       assert has_element?(view, "#seat-#{opponent.seat}[data-position='top']")
@@ -703,11 +728,11 @@ defmodule TrancaWeb.GameLiveTest do
       current = Tranca.Game.current_player(game)
       waiting = Enum.find(game.players, &(&1.id != current.id))
 
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => current.user_id})
+      conn = log_in_player_key(conn, current.user_id)
       {:ok, view, _html} = live(conn, ~p"/games/turn-status-game")
       assert has_element?(view, "#turn-status", "Your turn")
 
-      conn = Plug.Test.init_test_session(build_conn(), %{"user_id" => waiting.user_id})
+      conn = log_in_player_key(build_conn(), waiting.user_id)
       {:ok, view, _html} = live(conn, ~p"/games/turn-status-game")
       assert has_element?(view, "#turn-status", "Seat #{current.seat + 1} is playing")
       assert has_element?(view, "#seat-#{current.seat}[data-position='top']")
@@ -716,7 +741,7 @@ defmodule TrancaWeb.GameLiveTest do
 
   describe "drag and drop" do
     test "marks the hand as draggable and the drop targets on the player's turn", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drag-markup-game", 2, ["player-1", "player-2"])
       update_server_game("drag-markup-game", &put_melds(&1, :a, [build(:meld)]))
       update_server_game("drag-markup-game", &put_melds(&1, :b, [build(:meld)]))
@@ -735,7 +760,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "marks selected hand cards so a drag carries them all", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       {:ok, game} = setup_playing_game("drag-selected-game", 2, ["player-1", "player-2"])
       [card, other | _] = Enum.at(game.players, 0).hand
 
@@ -748,7 +773,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "dropping selected cards on the team's meld area lays down a new meld", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drop-new-meld-game", 2, ["player-1", "player-2"])
 
       aces = [
@@ -781,7 +806,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "dropping cards that don't form a meld shows the button-flow error", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drop-bad-new-meld-game", 2, ["player-1", "player-2"])
 
       kings = [
@@ -808,7 +833,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "dropping a red 3 on the team's meld area places it on its own", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drop-red-three-game", 2, ["player-1", "player-2"])
 
       red_three = build(:card, id: "red-three", rank: :three, suit: :hearts)
@@ -836,7 +861,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "dropping a red 3 before drawing asks the player to draw first", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drop-red-three-no-draw-game", 2, ["player-1", "player-2"])
       red_three = build(:card, id: "red-three", rank: :three, suit: :diamonds)
       update_server_game("drop-red-three-no-draw-game", &put_hand(&1, "player-0", [red_three]))
@@ -854,7 +879,7 @@ defmodule TrancaWeb.GameLiveTest do
     test "dropping several cards on the discard pile or a meld asks for a single card", %{
       conn: conn
     } do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drop-many-game", 2, ["player-1", "player-2"])
       update_server_game("drop-many-game", &put_melds(&1, :a, [build(:meld)]))
       {:ok, game} = Games.draw_from_deck("drop-many-game", "player-0")
@@ -877,7 +902,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "turns dragging off when it isn't the player's turn", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-2"})
+      conn = log_in_player(conn, "player-2")
       setup_playing_game("drag-off-turn-game", 2, ["player-1", "player-2"])
 
       {:ok, view, _html} = live(conn, ~p"/games/drag-off-turn-game")
@@ -886,7 +911,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "dropping a card on the discard pile discards it", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drop-discard-game", 2, ["player-1", "player-2"])
       {:ok, game} = Games.draw_from_deck("drop-discard-game", "player-0")
       card = hd(Enum.at(game.players, 0).hand)
@@ -903,7 +928,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "dropping a card on a team meld adds it to that meld", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drop-meld-game", 2, ["player-1", "player-2"])
       extra = build(:card, id: "four-4", rank: :four, suit: :clubs)
       update_server_game("drop-meld-game", &put_melds(&1, :a, [build(:meld)]))
@@ -932,7 +957,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "dropping a card that doesn't fit the meld shows the button-flow error", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drop-bad-meld-game", 2, ["player-1", "player-2"])
       wrong = build(:card, rank: :nine, suit: :hearts)
       update_server_game("drop-bad-meld-game", &put_melds(&1, :a, [build(:meld)]))
@@ -956,7 +981,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "dropping a card before drawing asks the player to draw first", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       {:ok, game} = setup_playing_game("drop-no-draw-game", 2, ["player-1", "player-2"])
       card = hd(Enum.at(game.players, 0).hand)
 
@@ -971,7 +996,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "ignores drops when it isn't the player's turn", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-2"})
+      conn = log_in_player(conn, "player-2")
       {:ok, game} = setup_playing_game("drop-off-turn-game", 2, ["player-1", "player-2"])
       card = hd(Enum.at(game.players, 1).hand)
 
@@ -986,7 +1011,7 @@ defmodule TrancaWeb.GameLiveTest do
     end
 
     test "ignores drops on unknown targets or meld indexes", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "player-1"})
+      conn = log_in_player(conn, "player-1")
       setup_playing_game("drop-junk-game", 2, ["player-1", "player-2"])
       {:ok, game} = Games.draw_from_deck("drop-junk-game", "player-0")
       card = hd(Enum.at(game.players, 0).hand)
@@ -1015,7 +1040,7 @@ defmodule TrancaWeb.GameLiveTest do
     {:ok, _pid} = Games.new_game(game_id, player_count)
 
     Enum.each(user_ids, fn user_id ->
-      {:ok, _game} = Games.join_game(game_id, user_id)
+      {:ok, _game} = Games.join_game(game_id, player_key(user_id))
     end)
   end
 

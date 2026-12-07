@@ -96,19 +96,24 @@ if config_env() == :prod do
 
   # ## Configuring the mailer
   #
-  # In production you need to configure the mailer to use a different adapter.
-  # Here is an example configuration for Mailgun:
-  #
-  #     config :tranca, Tranca.Mailer,
-  #       adapter: Swoosh.Adapters.Mailgun,
-  #       api_key: System.get_env("MAILGUN_API_KEY"),
-  #       domain: System.get_env("MAILGUN_DOMAIN")
-  #
-  # Most non-SMTP adapters require an API client. Swoosh supports Req, Hackney,
-  # and Finch out-of-the-box. This configuration is typically done at
-  # compile-time in your config/prod.exs:
-  #
-  #     config :swoosh, :api_client, Swoosh.ApiClient.Req
-  #
-  # See https://hexdocs.pm/swoosh/Swoosh.html#module-installation for details.
+  # Login links and account emails are sent through Resend
+  # (https://resend.com). The sender address must be on a domain verified
+  # in Resend. The API client (Req) is set in config/prod.exs.
+  config :tranca, Tranca.Mailer,
+    adapter: Swoosh.Adapters.Resend,
+    api_key:
+      System.get_env("RESEND_API_KEY") ||
+        raise("""
+        environment variable RESEND_API_KEY is missing.
+        Create an API key at https://resend.com/api-keys
+        """)
+
+  config :tranca,
+         :mail_from,
+         {System.get_env("MAIL_FROM_NAME", "Tranca"),
+          System.get_env("MAIL_FROM_ADDRESS") ||
+            raise("""
+            environment variable MAIL_FROM_ADDRESS is missing.
+            Use an address on a domain verified in Resend, for example no-reply@example.com
+            """)}
 end

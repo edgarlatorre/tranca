@@ -5,57 +5,77 @@
       <p class="text-lg opacity-75">Create a new game or join one with a code.</p>
     </section>
 
-    <section class="grid gap-6 sm:grid-cols-2">
-      <div class="card bg-base-200 shadow-xl p-6 space-y-4">
-        <h2 class="text-2xl font-semibold">Create Game</h2>
-        <p class="opacity-75">Start a new table and invite your friends.</p>
-
-        <div class="grid grid-cols-2 gap-3">
-          <button
-            id="create-game-2p"
-            phx-click="create_game"
-            phx-value-player_count="2"
-            class="btn btn-primary w-full"
-          >
-            2 Players
-          </button>
-          <button
-            id="create-game-4p"
-            phx-click="create_game"
-            phx-value-player_count="4"
-            class="btn btn-primary w-full"
-          >
-            4 Players
-          </button>
+    <%= if is_nil(@user_id) do %>
+      <section
+        id="log-in-to-play"
+        class="card bg-base-200 shadow-xl p-6 sm:p-8 space-y-4 text-center"
+      >
+        <h2 class="text-2xl font-semibold">Log in to play</h2>
+        <p class="opacity-75">
+          You need an account to create a match or take a seat at one. Your seats stay with your account, so you can pick a match back up from any device.
+        </p>
+        <div class="flex flex-col sm:flex-row justify-center gap-3">
+          <.link id="lobby-log-in" navigate={~p"/users/log-in"} class="btn btn-primary">
+            Log in
+          </.link>
+          <.link id="lobby-register" navigate={~p"/users/register"} class="btn btn-ghost">
+            Create an account
+          </.link>
         </div>
-      </div>
+      </section>
+    <% else %>
+      <section class="grid gap-6 sm:grid-cols-2">
+        <div class="card bg-base-200 shadow-xl p-6 space-y-4">
+          <h2 class="text-2xl font-semibold">Create Game</h2>
+          <p class="opacity-75">Start a new table and invite your friends.</p>
 
-      <div class="card bg-base-200 shadow-xl p-6 space-y-4">
-        <h2 class="text-2xl font-semibold">Join Game</h2>
-        <p class="opacity-75">Enter a game code to take a seat at an existing table.</p>
+          <div class="grid grid-cols-2 gap-3">
+            <button
+              id="create-game-2p"
+              phx-click="create_game"
+              phx-value-player_count="2"
+              class="btn btn-primary w-full"
+            >
+              2 Players
+            </button>
+            <button
+              id="create-game-4p"
+              phx-click="create_game"
+              phx-value-player_count="4"
+              class="btn btn-primary w-full"
+            >
+              4 Players
+            </button>
+          </div>
+        </div>
 
-        <.form
-          for={@form}
-          id="join-game-form"
-          phx-change="validate_join"
-          phx-submit="join_game"
-          class="space-y-4"
-        >
-          <.input
-            field={@form[:join_code]}
-            type="text"
-            label="Game Code"
-            placeholder="Enter game code"
-          />
+        <div class="card bg-base-200 shadow-xl p-6 space-y-4">
+          <h2 class="text-2xl font-semibold">Join Game</h2>
+          <p class="opacity-75">Enter a game code to take a seat at an existing table.</p>
 
-          <button type="submit" class="btn btn-secondary w-full">Join Game</button>
-        </.form>
+          <.form
+            for={@form}
+            id="join-game-form"
+            phx-change="validate_join"
+            phx-submit="join_game"
+            class="space-y-4"
+          >
+            <.input
+              field={@form[:join_code]}
+              type="text"
+              label="Game Code"
+              placeholder="Enter game code"
+            />
 
-        <%= if @error do %>
-          <p id="join-error" class="text-error text-sm">{@error}</p>
-        <% end %>
-      </div>
-    </section>
+            <button type="submit" class="btn btn-secondary w-full">Join Game</button>
+          </.form>
+
+          <%= if @error do %>
+            <p id="join-error" class="text-error text-sm">{@error}</p>
+          <% end %>
+        </div>
+      </section>
+    <% end %>
 
     <section class="space-y-4">
       <h2 class="text-2xl font-semibold">Open Games</h2>
@@ -75,7 +95,7 @@
                   <ul class="text-xs opacity-60 mt-1 space-y-0.5">
                     <%= for player <- game.players do %>
                       <li>
-                        Seat {player.seat + 1} · Team {String.upcase(player.team)} · {player.user_id}
+                        Seat {player.seat + 1} · Team {String.upcase(player.team)}
                       </li>
                     <% end %>
                   </ul>

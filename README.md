@@ -29,9 +29,9 @@ This implementation follows **Tranca com morto**:
 
 ## How to Play
 
-1. Open the app and create a 2- or 4-player game from the lobby.
-2. Share the 6-character game code so other players can join.
-3. The match starts automatically as soon as every seat is filled. Players are identified per browser session, so each player needs their own browser (a private window works for testing on one machine).
+1. Create an account or log in. Logging in uses a one-time link sent by email; you can also set a password in your settings. Anyone can see the open games in the lobby, but you need to be logged in to create or join one.
+2. Create a 2- or 4-player game from the lobby, and share the 6-character game code or the game's link so other players can join. Someone who opens the link while logged out is asked to log in, then brought back to the game.
+3. The match starts automatically as soon as every seat is filled. Your seat belongs to your account, so you can pick a match back up from any browser or device after logging in.
 4. On your turn:
    - Draw from the **Deck**, or take the whole **Discard** pile (if not blocked by a black 3) by using its top card: select the hand cards to meld it with and click the pile, or click **Add discard top** on one of your team's melds.
    - Meld groups of 3+ cards, or add cards to existing melds.
@@ -65,6 +65,18 @@ mix phx.server
 ```
 
 Then visit [`http://localhost:4000`](http://localhost:4000).
+
+In development, login and confirmation emails aren't sent: open [`http://localhost:4000/dev/mailbox`](http://localhost:4000/dev/mailbox) to see them and click the login link. To try a match on one machine, log in as a different user in a private window.
+
+### Email in production
+
+Production sends account emails (login links, confirmations) through [Resend](https://resend.com). Set these environment variables:
+
+- `RESEND_API_KEY`: a Resend API key.
+- `MAIL_FROM_ADDRESS`: the sender address, on a domain verified in Resend (for example `no-reply@yourdomain.com`).
+- `MAIL_FROM_NAME` (optional): the sender name, `Tranca` by default.
+
+The app won't start in production without the first two.
 
 ## Running Tests
 

@@ -11,13 +11,15 @@ defmodule TrancaWeb.GameLive do
 
   import TrancaWeb.GameComponents
 
+  alias Tranca.Accounts.Scope
   alias Tranca.Game
   alias Tranca.Game.Card
   alias Tranca.Games
 
   @impl true
-  def mount(%{"id" => game_id}, session, socket) do
-    user_id = Map.get(session, "user_id")
+  def mount(%{"id" => game_id}, _session, socket) do
+    # The route requires a logged-in user (see the router).
+    user_id = Scope.user_key(socket.assigns.current_scope)
 
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Tranca.PubSub, "game:#{game_id}")
@@ -32,7 +34,6 @@ defmodule TrancaWeb.GameLive do
       |> assign(:selected_card_ids, [])
       |> assign(:show_round_end, false)
       |> assign(:rounds, [])
-      |> assign(:current_scope, nil)
       |> load_game()
       |> load_rounds()
       |> assign_helpers()

@@ -3,10 +3,52 @@ defmodule TrancaWeb.LobbyLiveTest do
   use TrancaWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+  import TrancaWeb.PlayerHelpers
 
   alias Tranca.Games
 
-  describe "LobbyLive" do
+  describe "LobbyLive when logged out" do
+    test "shows the open games and asks the visitor to log in to play", %{conn: conn} do
+      {:ok, _record} = Games.create_game_record("public-game", 4)
+
+      {:ok, view, _html} = live(conn, ~p"/lobby")
+
+      assert has_element?(view, "#open-games", "public-game")
+      assert has_element?(view, "#log-in-to-play")
+      assert has_element?(view, "#lobby-log-in[href='/users/log-in']")
+      assert has_element?(view, "#lobby-register[href='/users/register']")
+      refute has_element?(view, "#create-game-2p")
+      refute has_element?(view, "#join-game-form")
+    end
+
+    test "sends a visitor who tries to create a match to log in", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/lobby")
+
+      result = render_click(view, "create_game", %{"player_count" => "2"})
+      assert {:error, {:live_redirect, %{to: "/users/log-in"}}} = result
+
+      {:ok, login_view, _html} = follow_redirect(result, conn)
+      assert has_element?(login_view, "#flash-error", "Log in to create or join a match.")
+    end
+
+    test "sends a visitor who tries to join a match to log in", %{conn: conn} do
+      {:ok, _record} = Games.create_game_record("join-logged-out", 2)
+      {:ok, _pid} = Games.new_game("join-logged-out", 2)
+
+      {:ok, view, _html} = live(conn, ~p"/lobby")
+
+      assert {:error, {:live_redirect, %{to: "/users/log-in"}}} =
+               render_submit(view, "join_game", %{"join_code" => "join-logged-out"})
+
+      assert {:ok, %{players: []}} = Games.get_game("join-logged-out")
+    end
+  end
+
+  describe "LobbyLive when logged in" do
+    setup %{conn: conn} do
+      %{conn: log_in_player(conn, "lobby-user")}
+    end
+
     test "renders the lobby", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/lobby")
 
@@ -80,8 +122,8 @@ defmodule TrancaWeb.LobbyLiveTest do
     test "shows an error for a full game", %{conn: conn} do
       {:ok, _record} = Games.create_game_record("full-game", 2)
       {:ok, _pid} = Games.new_game("full-game", 2)
-      {:ok, _game} = Games.join_game("full-game", "user-1")
-      {:ok, _game} = Games.join_game("full-game", "user-2")
+      {:ok, _game} = Games.join_game("full-game", player_key("user-1"))
+      {:ok, _game} = Games.join_game("full-game", player_key("user-2"))
 
       {:ok, view, _html} = live(conn, ~p"/lobby")
 
@@ -94,12 +136,14 @@ defmodule TrancaWeb.LobbyLiveTest do
     test "shows seated players in open games", %{conn: conn} do
       {:ok, _record} = Games.create_game_record("seated-game", 4)
       {:ok, _pid} = Games.new_game("seated-game", 4)
-      {:ok, _game} = Games.join_game("seated-game", "user-1")
+      {:ok, _game} = Games.join_game("seated-game", player_key("user-1"))
 
       {:ok, view, _html} = live(conn, ~p"/lobby")
 
       assert has_element?(view, "#open-games", "seated-game")
-      assert has_element?(view, "#open-games", "user-1")
+      assert has_element?(view, "#open-games", "Seat 1 · Team A")
+      refute has_element?(view, "#open-games", player_key("user-1"))
+      refute has_element?(view, "#open-games", "user-1@example.com")
     end
 
     test "assigns alternating teams when joining a 4-player game", %{conn: conn} do
@@ -115,7 +159,7 @@ defmodule TrancaWeb.LobbyLiveTest do
       assert length(game.players) == 1
       assert hd(game.players).team == :a
 
-      conn2 = Phoenix.ConnTest.build_conn()
+      conn2 = log_in_player(build_conn(), "second-user")
       {:ok, view2, _html} = live(conn2, ~p"/lobby")
 
       assert {:error, {:live_redirect, %{to: "/games/team-game"}}} =
@@ -137,11 +181,11 @@ defmodule TrancaWeb.LobbyLiveTest do
     end
 
     test "shows Open instead of Join for games the user is seated in", %{conn: conn} do
-      conn = Plug.Test.init_test_session(conn, %{"user_id" => "seated-user"})
+      conn = log_in_player(conn, "seated-user")
 
       {:ok, _record} = Games.create_game_record("my-open-game", 4)
       {:ok, _pid} = Games.new_game("my-open-game", 4)
-      {:ok, _game} = Games.join_game("my-open-game", "seated-user")
+      {:ok, _game} = Games.join_game("my-open-game", player_key("seated-user"))
 
       {:ok, view, _html} = live(conn, ~p"/lobby")
 
@@ -151,12 +195,12 @@ defmodule TrancaWeb.LobbyLiveTest do
     test "removes a game from the open list once the last seat fills", %{conn: conn} do
       {:ok, _record} = Games.create_game_record("filling-game", 2)
       {:ok, _pid} = Games.new_game("filling-game", 2)
-      {:ok, _game} = Games.join_game("filling-game", "user-1")
+      {:ok, _game} = Games.join_game("filling-game", player_key("user-1"))
 
       {:ok, view, _html} = live(conn, ~p"/lobby")
       assert has_element?(view, "#open-games", "filling-game")
 
-      {:ok, _game} = Games.join_game("filling-game", "user-2")
+      {:ok, _game} = Games.join_game("filling-game", player_key("user-2"))
 
       refute render(view) =~ "filling-game"
     end

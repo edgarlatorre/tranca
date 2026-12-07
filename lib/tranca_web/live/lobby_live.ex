@@ -2,22 +2,22 @@ defmodule TrancaWeb.LobbyLive do
   @moduledoc """
   LiveView for the game lobby.
 
-  Players can see open games, create a new game, or join an existing game by
-  its code. Games start automatically once every seat is filled, so the
-  lobby only lists games that are still waiting for players.
+  Anyone can see the open games, but only logged-in players can create a
+  new game or join one by its code. Games start automatically once every
+  seat is filled, so the lobby only lists games that are still waiting
+  for players.
   """
 
   use TrancaWeb, :live_view
 
+  alias Tranca.Accounts.Scope
   alias Tranca.Games
 
   @impl true
-  def mount(_params, session, socket) do
+  def mount(_params, _session, socket) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Tranca.PubSub, "lobby")
     end
-
-    user_id = Map.get(session, "user_id")
 
     {:ok,
      assign(socket,
@@ -25,12 +25,21 @@ defmodule TrancaWeb.LobbyLive do
        join_code: "",
        error: nil,
        form: to_form(%{"join_code" => ""}),
-       current_scope: nil,
-       user_id: user_id
+       user_id: Scope.user_key(socket.assigns.current_scope)
      )}
   end
 
   @impl true
+  # The buttons are hidden from logged-out visitors, but the events can
+  # still be sent, so check here too.
+  def handle_event(event, _params, %{assigns: %{user_id: nil}} = socket)
+      when event in ["create_game", "join_game"] do
+    {:noreply,
+     socket
+     |> put_flash(:error, "Log in to create or join a match.")
+     |> push_navigate(to: ~p"/users/log-in")}
+  end
+
   def handle_event("create_game", %{"player_count" => count}, socket) do
     player_count = String.to_integer(count)
     game_id = generate_game_code()
